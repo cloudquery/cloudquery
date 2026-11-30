@@ -1,7 +1,9 @@
 package cmd
 
 import (
+	"context"
 	"encoding/base64"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -94,9 +96,9 @@ func TestNewCallbackListenerBindsLoopbackOnly(t *testing.T) {
 	require.NotZero(t, addr.Port)
 }
 
-func TestCloudLoginURLCarriesCallbackState(t *testing.T) {
-	returnTo := callbackURL(&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1234}, "STATE")
-	require.Equal(t, "http://127.0.0.1:1234/callback?state=STATE", returnTo)
+func TestCloudLoginURLCarriesCallbackStateAndCodeChallenge(t *testing.T) {
+	returnTo := callbackURL(&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1234}, "STATE", "CHALLENGE")
+	require.Equal(t, "http://127.0.0.1:1234/callback?code_challenge=CHALLENGE&state=STATE", returnTo)
 
 	loginURL, err := neturl.Parse(cloudLoginURL("https://accounts.cloudquery.io", returnTo))
 	require.NoError(t, err)
@@ -132,21 +134,27 @@ func TestLoginCallbackRoundTrip(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			listener, err := newCallbackListener()
 			require.NoError(t, err)
+			login := newLoginSession("https://accounts.cloudquery.io", "https://api.cloudquery.io", tc.host)
+			var exchangedCode string
+			login.exchangeCode = func(_ context.Context, _, code string) (string, error) {
+				exchangedCode = code
+				return tc.token, nil
+			}
 			var got string
-			handler, loginURL := newLoginCallback("https://accounts.cloudquery.io", tc.host, listener.Addr(), func(token string) { got = token })
-			srv := httptest.NewUnstartedServer(handler)
+			srv := httptest.NewUnstartedServer(login.handler(func(token string) { got = token }))
 			srv.Listener = listener
 			srv.Start()
 			t.Cleanup(srv.Close)
 
-			login, err := neturl.Parse(loginURL)
+			loginPage, err := neturl.Parse(login.loginURL(listener.Addr()))
 			require.NoError(t, err)
-			require.Equal(t, tc.loginHost, login.Host)
+			require.Equal(t, tc.loginHost, loginPage.Host)
 
-			callback, err := neturl.Parse(login.Query().Get(tc.returnToParam))
+			callback, err := neturl.Parse(loginPage.Query().Get(tc.returnToParam))
 			require.NoError(t, err)
 			query := callback.Query()
-			query.Set("token", tc.token)
+			require.Equal(t, login.codeChallenge, query.Get("code_challenge"))
+			query.Set("code", "ONE-TIME-CODE")
 			query.Set("origin", "https://"+tc.loginHost)
 			callback.RawQuery = query.Encode()
 
@@ -157,20 +165,43 @@ func TestLoginCallbackRoundTrip(t *testing.T) {
 
 			require.Equal(t, http.StatusSeeOther, resp.StatusCode)
 			require.Equal(t, tc.wantLocation, resp.Header.Get("Location"))
+			require.Equal(t, "ONE-TIME-CODE", exchangedCode)
 			require.Equal(t, tc.token, got)
 		})
 	}
 }
 
+func newTestLoginSession(host string, exchangeCode func(ctx context.Context, apiBaseURL, code string) (string, error)) loginSession {
+	return loginSession{
+		accountsURL:   "https://accounts.cloudquery.io",
+		cloudAPIURL:   "https://api.cloudquery.io",
+		host:          host,
+		state:         "STATE",
+		codeChallenge: "CHALLENGE",
+		exchangeCode:  exchangeCode,
+	}
+}
+
+func exchangeReturning(token string) func(context.Context, string, string) (string, error) {
+	return func(context.Context, string, string) (string, error) { return token, nil }
+}
+
+func failIfExchanged(t *testing.T) func(context.Context, string, string) (string, error) {
+	return func(context.Context, string, string) (string, error) {
+		t.Error("the login code must not be exchanged")
+		return "", errors.New("unexpected exchange")
+	}
+}
+
 func TestCallbackHandlerRejectsMissingOrWrongState(t *testing.T) {
 	for _, query := range []string{
-		"token=attacker-token",
-		"token=attacker-token&state=",
-		"token=attacker-token&state=WRONG",
-		"token=attacker-token&state=STATE2",
+		"code=attacker-code",
+		"code=attacker-code&state=",
+		"code=attacker-code&state=WRONG",
+		"code=attacker-code&state=STATE2",
 	} {
 		called := false
-		h := callbackHandler("https://accounts.cloudquery.io", "", "STATE", func(string) { called = true })
+		h := newTestLoginSession("", failIfExchanged(t)).callbackHandler(func(string) { called = true })
 		w := httptest.NewRecorder()
 		stderr := captureStderr(t, func() {
 			h(w, httptest.NewRequest(http.MethodGet, "/callback?"+query, nil))
@@ -183,13 +214,13 @@ func TestCallbackHandlerRejectsMissingOrWrongState(t *testing.T) {
 	}
 }
 
-func TestCallbackHandlerRejectsEmptyToken(t *testing.T) {
+func TestCallbackHandlerRejectsEmptyCode(t *testing.T) {
 	for _, query := range []string{
 		"state=STATE",
-		"state=STATE&token=",
+		"state=STATE&code=",
 	} {
 		called := false
-		h := callbackHandler("https://accounts.cloudquery.io", "", "STATE", func(string) { called = true })
+		h := newTestLoginSession("", failIfExchanged(t)).callbackHandler(func(string) { called = true })
 		w := httptest.NewRecorder()
 		stderr := captureStderr(t, func() {
 			h(w, httptest.NewRequest(http.MethodGet, "/callback?"+query, nil))
@@ -198,7 +229,68 @@ func TestCallbackHandlerRejectsEmptyToken(t *testing.T) {
 		require.Equal(t, http.StatusBadRequest, w.Code, "query %q", query)
 		require.Empty(t, w.Header().Get("Location"), "query %q", query)
 		require.False(t, called, "query %q", query)
-		require.Contains(t, stderr, "rejected a login callback with an empty token", "query %q", query)
+		require.Contains(t, stderr, "rejected a login callback with an empty login code", "query %q", query)
+	}
+}
+
+func TestCallbackHandlerRejectsATokenInsteadOfACode(t *testing.T) {
+	called := false
+	h := newTestLoginSession("", failIfExchanged(t)).callbackHandler(func(string) { called = true })
+	w := httptest.NewRecorder()
+	stderr := captureStderr(t, func() {
+		h(w, httptest.NewRequest(http.MethodGet, "/callback?state=STATE&token=forged-token", nil))
+	})
+
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	require.False(t, called)
+	require.Contains(t, stderr, "rejected a login callback that carries a token instead of a one-time login code")
+}
+
+func TestCallbackHandlerKeepsWaitingWhenTheCodeExchangeFails(t *testing.T) {
+	var got string
+	attempts := 0
+	login := newTestLoginSession("", func(_ context.Context, _, code string) (string, error) {
+		attempts++
+		if code != "REAL-CODE" {
+			return "", errors.New("invalid or expired login code")
+		}
+		return "firebase-refresh-token", nil
+	})
+	h := login.callbackHandler(func(token string) { got = token })
+
+	w := httptest.NewRecorder()
+	stderr := captureStderr(t, func() {
+		h(w, httptest.NewRequest(http.MethodGet, "/callback?state=STATE&code=FORGED-CODE", nil))
+	})
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	require.Empty(t, got)
+	require.Contains(t, stderr, "failed to exchange the login code")
+
+	w = httptest.NewRecorder()
+	h(w, httptest.NewRequest(http.MethodGet, "/callback?state=STATE&code=REAL-CODE", nil))
+	require.Equal(t, http.StatusSeeOther, w.Code)
+	require.Equal(t, "firebase-refresh-token", got)
+	require.Equal(t, 2, attempts)
+}
+
+func TestLoginCodeExchangeBaseURL(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		host   string
+		origin string
+		want   string
+	}{
+		{name: "cloud login", want: "https://api.cloudquery.io"},
+		{name: "cloud login routed to a tenant", origin: "https://acme.mycloudquery.com", want: "https://acme.mycloudquery.com/api"},
+		{name: "untrusted origin falls back to cloud", origin: "https://evil.example.com", want: "https://api.cloudquery.io"},
+		{name: "user info in the origin is dropped", origin: "https://user:pass@acme.mycloudquery.com", want: "https://acme.mycloudquery.com/api"},
+		{name: "--host", host: "acme.mycloudquery.com", want: "https://acme.mycloudquery.com/api"},
+		{name: "--host wins over the origin", host: "acme.mycloudquery.com", origin: "https://other.mycloudquery.com", want: "https://acme.mycloudquery.com/api"},
+		{name: "--host with a scheme for local development", host: "http://localhost:3000", want: "http://localhost:3000/api"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, newTestLoginSession(tc.host, nil).exchangeBaseURL(tc.origin))
+		})
 	}
 }
 
@@ -222,9 +314,9 @@ func TestCallbackHandler(t *testing.T) {
 
 	call := func(token, origin string) *httptest.ResponseRecorder {
 		var got string
-		h := callbackHandler("https://accounts.cloudquery.io", "platform.example.com", "STATE", func(t string) { got = t })
+		h := newTestLoginSession("platform.example.com", exchangeReturning(token)).callbackHandler(func(t string) { got = t })
 		w := httptest.NewRecorder()
-		h(w, httptest.NewRequest(http.MethodGet, "/callback?state=STATE&token="+token+"&origin="+neturl.QueryEscape(origin), nil))
+		h(w, httptest.NewRequest(http.MethodGet, "/callback?state=STATE&code=CODE&origin="+neturl.QueryEscape(origin), nil))
 		require.Equal(t, token, got)
 
 		return w

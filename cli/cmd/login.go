@@ -1,9 +1,13 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -86,50 +90,109 @@ func newCallbackListener() (net.Listener, error) {
 	return net.Listen("tcp", "127.0.0.1:0")
 }
 
-func newLoginCallback(accountsURL, host string, listenerAddr net.Addr, onToken func(string)) (handler http.Handler, loginURL string) {
-	state := rand.Text()
+type loginSession struct {
+	accountsURL   string
+	cloudAPIURL   string
+	host          string
+	state         string
+	codeChallenge string
+	exchangeCode  func(ctx context.Context, apiBaseURL, code string) (string, error)
+}
+
+func newLoginSession(accountsURL, cloudAPIURL, host string) loginSession {
+	codeVerifier := newCodeVerifier()
+	return loginSession{
+		accountsURL:   accountsURL,
+		cloudAPIURL:   cloudAPIURL,
+		host:          host,
+		state:         rand.Text(),
+		codeChallenge: s256CodeChallenge(codeVerifier),
+		exchangeCode: func(ctx context.Context, apiBaseURL, code string) (string, error) {
+			return exchangeLoginCode(ctx, apiBaseURL, code, codeVerifier)
+		},
+	}
+}
+
+func newCodeVerifier() string {
+	verifier := make([]byte, 32)
+	_, _ = rand.Read(verifier)
+	return base64.RawURLEncoding.EncodeToString(verifier)
+}
+
+func s256CodeChallenge(codeVerifier string) string {
+	sum := sha256.Sum256([]byte(codeVerifier))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+func (s loginSession) handler(onToken func(string)) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/callback", callbackHandler(accountsURL, tenantHostFromFlag(host), state, onToken))
+	mux.HandleFunc("/callback", s.callbackHandler(onToken))
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		fmt.Fprint(w, "OK")
 	})
-
-	returnTo := callbackURL(listenerAddr, state)
-	if host != "" {
-		return mux, tenantLoginURL(host, returnTo)
-	}
-	return mux, cloudLoginURL(accountsURL, returnTo)
+	return mux
 }
 
-func callbackURL(listenerAddr net.Addr, state string) string {
-	return "http://" + listenerAddr.String() + "/callback?state=" + neturl.QueryEscape(state)
+func (s loginSession) loginURL(listenerAddr net.Addr) string {
+	returnTo := callbackURL(listenerAddr, s.state, s.codeChallenge)
+	if s.host != "" {
+		return tenantLoginURL(s.host, returnTo)
+	}
+	return cloudLoginURL(s.accountsURL, returnTo)
+}
+
+func (s loginSession) exchangeBaseURL(origin string) string {
+	if s.host != "" {
+		return tenantBaseURL(s.host) + "/api"
+	}
+	if isValidRedirect(origin, "") {
+		return originURL(origin, "/api")
+	}
+	return s.cloudAPIURL
+}
+
+func callbackURL(listenerAddr net.Addr, state, codeChallenge string) string {
+	query := neturl.Values{"state": {state}, "code_challenge": {codeChallenge}}
+	return "http://" + listenerAddr.String() + "/callback?" + query.Encode()
 }
 
 func cloudLoginURL(accountsURL, callbackURL string) string {
 	return accountsURL + "?returnTo=" + neturl.QueryEscape(callbackURL)
 }
 
-func callbackHandler(accountsURL, tenantHost, state string, onToken func(string)) http.HandlerFunc {
+func (s loginSession) callbackHandler(onToken func(string)) http.HandlerFunc {
+	tenantHost := tenantHostFromFlag(s.host)
 	return func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
-		if subtle.ConstantTimeCompare([]byte(query.Get("state")), []byte(state)) != 1 {
+		if subtle.ConstantTimeCompare([]byte(query.Get("state")), []byte(s.state)) != 1 {
 			fmt.Fprintln(os.Stderr, "warning: rejected a login callback with a missing or wrong state value, still waiting for the browser login to finish")
 			http.Error(w, "invalid login state", http.StatusForbidden)
 			return
 		}
-		token := query.Get("token")
-		if token == "" {
-			fmt.Fprintln(os.Stderr, "warning: rejected a login callback with an empty token, still waiting for the browser login to finish")
-			http.Error(w, "missing login token", http.StatusBadRequest)
+		code := query.Get("code")
+		if code == "" && query.Get("token") != "" {
+			fmt.Fprintln(os.Stderr, "warning: rejected a login callback that carries a token instead of a one-time login code. The login page may not support this CLI version yet. Still waiting for the browser login to finish")
+			http.Error(w, "this CLI version needs a one-time login code", http.StatusBadRequest)
+			return
+		}
+		if code == "" {
+			fmt.Fprintln(os.Stderr, "warning: rejected a login callback with an empty login code, still waiting for the browser login to finish")
+			http.Error(w, "missing login code", http.StatusBadRequest)
+			return
+		}
+		origin := query.Get("origin")
+		token, err := s.exchangeCode(r.Context(), s.exchangeBaseURL(origin), code)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "warning: failed to exchange the login code: %v. Still waiting for the browser login to finish\n", err)
+			http.Error(w, "login code exchange failed", http.StatusBadRequest)
 			return
 		}
 		onToken(token)
 
 		if platform.IsPlatformToken(token) {
-			origin := query.Get("origin")
 			if isValidRedirect(origin, tenantHost) {
-				http.Redirect(w, r, tenantSuccessURL(origin), http.StatusSeeOther)
+				http.Redirect(w, r, originURL(origin, successClosePath), http.StatusSeeOther)
 				return
 			}
 			if origin != "" {
@@ -140,8 +203,49 @@ func callbackHandler(accountsURL, tenantHost, state string, onToken func(string)
 			return
 		}
 
-		http.Redirect(w, r, accountsURL+successClosePath, http.StatusSeeOther)
+		http.Redirect(w, r, s.accountsURL+successClosePath, http.StatusSeeOther)
 	}
+}
+
+var loginExchangeClient = &http.Client{Timeout: 30 * time.Second}
+
+func exchangeLoginCode(ctx context.Context, apiBaseURL, code, codeVerifier string) (string, error) {
+	body, err := json.Marshal(map[string]string{"code": code, "code_verifier": codeVerifier})
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(apiBaseURL, "/")+"/cli-login/exchange", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := loginExchangeClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode != http.StatusOK {
+		var apiErr struct {
+			Message string `json:"message"`
+		}
+		_ = json.Unmarshal(respBody, &apiErr)
+		return "", fmt.Errorf("login code exchange returned %s: %s", resp.Status, apiErr.Message)
+	}
+	var exchanged struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(respBody, &exchanged); err != nil {
+		return "", fmt.Errorf("failed to decode the login code exchange response: %w", err)
+	}
+	if exchanged.Token == "" {
+		return "", errors.New("login code exchange returned an empty token")
+	}
+	return exchanged.Token, nil
 }
 
 func isValidRedirect(origin, tenantHost string) bool {
@@ -154,12 +258,12 @@ func isValidRedirect(origin, tenantHost string) bool {
 	return isLocal || isTrustedTenant
 }
 
-func tenantSuccessURL(origin string) string {
+func originURL(origin, path string) string {
 	u, err := neturl.Parse(origin)
 	if err != nil {
 		return ""
 	}
-	return (&neturl.URL{Scheme: u.Scheme, Host: u.Host, Path: successClosePath}).String()
+	return (&neturl.URL{Scheme: u.Scheme, Host: u.Host, Path: path}).String()
 }
 
 func isTrustedTenantHost(host, tenantHost string) bool {
@@ -225,15 +329,16 @@ func runLogin(ctx context.Context, cmd *cobra.Command) (err error) {
 	if err != nil {
 		return fmt.Errorf("failed to listen: %w", err)
 	}
-	handler, url := newLoginCallback(accountsURL, host, listener.Addr(), func(token string) {
-		once.Do(func() {
-			refreshToken = token
-			close(gotToken)
-		})
-	})
+	login := newLoginSession(accountsURL, env.GetEnvOrDefault(envAPIURL, defaultAPIURL), host)
+	url := login.loginURL(listener.Addr())
 	server := http.Server{
-		Handler: handler,
-		Addr:    listener.Addr().String(),
+		Handler: login.handler(func(token string) {
+			once.Do(func() {
+				refreshToken = token
+				close(gotToken)
+			})
+		}),
+		Addr: listener.Addr().String(),
 	}
 
 	var serverErr error
@@ -249,7 +354,7 @@ func runLogin(ctx context.Context, cmd *cobra.Command) (err error) {
 	}
 
 	if err := browser.OpenURL(url); err != nil {
-		fmt.Printf("Failed to open browser. Please open %s manually and paste the token below:\n", url)
+		fmt.Printf("Failed to open browser. Please open %s manually and paste the login code below:\n", url)
 
 		stdinFd := int(os.Stdin.Fd())
 		if !term.IsTerminal(stdinFd) {
@@ -261,14 +366,17 @@ func runLogin(ctx context.Context, cmd *cobra.Command) (err error) {
 			return fmt.Errorf("failed setting stdin to raw mode: %w", err)
 		}
 		tty := term.NewTerminal(os.Stdin, "")
-		refreshToken, err = tty.ReadLine()
+		pastedCode, err := tty.ReadLine()
 		_ = term.Restore(stdinFd, oldState)
 
 		if err != nil {
-			return fmt.Errorf("failed to read token: %w", err)
+			return fmt.Errorf("failed to read login code: %w", err)
 		}
 
-		refreshToken = strings.TrimSpace(refreshToken)
+		refreshToken, err = exchangePastedLoginCode(ctx, login, strings.TrimSpace(pastedCode))
+		if err != nil {
+			return err
+		}
 	} else {
 		fmt.Printf("Opened browser at %s. Waiting for authentication to complete.\n", url)
 
@@ -340,12 +448,29 @@ func runLogin(ctx context.Context, cmd *cobra.Command) (err error) {
 	return nil
 }
 
-func tenantLoginURL(host, callbackURL string) string {
-	tenantURL := host
-	if !strings.Contains(tenantURL, "://") {
-		tenantURL = "https://" + tenantURL
+func exchangePastedLoginCode(ctx context.Context, login loginSession, code string) (string, error) {
+	if code == "" {
+		return "", errors.New("missing login code")
 	}
-	return tenantURL + "/auth/login?cliReturnTo=" + neturl.QueryEscape(callbackURL)
+	token, err := login.exchangeCode(ctx, login.exchangeBaseURL(""), code)
+	if err != nil && login.host == "" {
+		return "", fmt.Errorf("failed to exchange the login code: %w. Hint: if you signed in to a CloudQuery Platform tenant, run `cloudquery login --host <tenant host>`", err)
+	}
+	if err != nil {
+		return "", fmt.Errorf("failed to exchange the login code: %w", err)
+	}
+	return token, nil
+}
+
+func tenantBaseURL(host string) string {
+	if strings.Contains(host, "://") {
+		return strings.TrimSuffix(host, "/")
+	}
+	return "https://" + host
+}
+
+func tenantLoginURL(host, callbackURL string) string {
+	return tenantBaseURL(host) + "/auth/login?cliReturnTo=" + neturl.QueryEscape(callbackURL)
 }
 
 func platformLoginTeam(cmd *cobra.Command, token string) (string, error) {
