@@ -146,10 +146,15 @@ func (s loginSession) exchangeBaseURL(origin string) string {
 	if s.host != "" {
 		return tenantBaseURL(s.host) + "/api"
 	}
-	if isValidRedirect(origin, "") {
+	if isTrustedTenantOrigin(origin) {
 		return originURL(origin, "/api")
 	}
 	return s.cloudAPIURL
+}
+
+func isTrustedTenantOrigin(origin string) bool {
+	u, err := neturl.Parse(origin)
+	return err == nil && u.Scheme == "https" && isValidRedirect(origin, "")
 }
 
 func callbackURL(listenerAddr net.Addr, state, codeChallenge string) string {
@@ -182,10 +187,10 @@ func (s loginSession) callbackHandler(onToken func(string)) http.HandlerFunc {
 			return
 		}
 		origin := query.Get("origin")
-		token, err := s.exchangeCode(r.Context(), s.exchangeBaseURL(origin), code)
+		token, err := s.exchangeCode(context.WithoutCancel(r.Context()), s.exchangeBaseURL(origin), code)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "warning: failed to exchange the login code: %v. Still waiting for the browser login to finish\n", err)
-			http.Error(w, "login code exchange failed", http.StatusBadRequest)
+			fmt.Fprintf(os.Stderr, "warning: failed to exchange the login code: %q. If you signed in and see this, run `cloudquery login` again. Still waiting for the browser login to finish\n", err.Error())
+			http.Error(w, "The login code exchange failed. Run `cloudquery login` again.", http.StatusBadRequest)
 			return
 		}
 		onToken(token)
@@ -233,7 +238,9 @@ func exchangeLoginCode(ctx context.Context, apiBaseURL, code, codeVerifier strin
 		var apiErr struct {
 			Message string `json:"message"`
 		}
-		_ = json.Unmarshal(respBody, &apiErr)
+		if json.Unmarshal(respBody, &apiErr) != nil || apiErr.Message == "" {
+			return "", fmt.Errorf("login code exchange returned %s", resp.Status)
+		}
 		return "", fmt.Errorf("login code exchange returned %s: %s", resp.Status, apiErr.Message)
 	}
 	var exchanged struct {

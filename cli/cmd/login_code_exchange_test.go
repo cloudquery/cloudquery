@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -17,7 +18,7 @@ type fakeLoginCodeServer struct {
 	codeChallenge string
 	code          string
 	token         string
-	used          bool
+	used          atomic.Bool
 }
 
 func (f *fakeLoginCodeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -33,9 +34,7 @@ func (f *fakeLoginCodeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "bad body", http.StatusBadRequest)
 		return
 	}
-	wasUsed := f.used
-	f.used = true
-	if wasUsed || body.Code != f.code || codeChallengeFor(body.CodeVerifier) != f.codeChallenge {
+	if f.used.Swap(true) || body.Code != f.code || codeChallengeFor(body.CodeVerifier) != f.codeChallenge {
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"message":"invalid or expired login code"}`))
 		return
@@ -64,20 +63,20 @@ func TestLoginCodeExchange(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	t.Run("a wrong code gives no token", func(t *testing.T) {
-		fake.used = false
+		fake.used.Store(false)
 		_, err := login.exchangeCode(context.Background(), srv.URL+"/api", "WRONG-CODE")
 		require.ErrorContains(t, err, "invalid or expired login code")
 	})
 
 	t.Run("a code with a wrong verifier gives no token", func(t *testing.T) {
-		fake.used = false
+		fake.used.Store(false)
 		attacker := newLoginSession("https://accounts.cloudquery.io", "https://api.cloudquery.io", "")
 		_, err := attacker.exchangeCode(context.Background(), srv.URL+"/api", "ONE-TIME-CODE")
 		require.ErrorContains(t, err, "invalid or expired login code")
 	})
 
 	t.Run("the code and the verifier give the token", func(t *testing.T) {
-		fake.used = false
+		fake.used.Store(false)
 		token, err := login.exchangeCode(context.Background(), srv.URL+"/api", "ONE-TIME-CODE")
 		require.NoError(t, err)
 		require.Equal(t, "firebase-refresh-token", token)
@@ -125,4 +124,15 @@ func TestExchangePastedLoginCode(t *testing.T) {
 		_, err := exchangePastedLoginCode(context.Background(), login, "CODE")
 		require.ErrorContains(t, err, "cloudquery login --host")
 	})
+}
+
+func TestLoginCodeExchangeReportsANonJSONError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "upstream unavailable", http.StatusBadGateway)
+	}))
+	t.Cleanup(srv.Close)
+
+	login := newLoginSession("https://accounts.cloudquery.io", srv.URL, "")
+	_, err := login.exchangeCode(context.Background(), srv.URL, "CODE")
+	require.EqualError(t, err, "login code exchange returned 502 Bad Gateway")
 }
