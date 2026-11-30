@@ -287,15 +287,7 @@ func runLogin(ctx context.Context, cmd *cobra.Command) (err error) {
 	fmt.Println("Authenticating...")
 
 	if platform.IsPlatformToken(refreshToken) {
-		tokenTeam, err := platformLoginTeam(cmd, refreshToken)
-		if err != nil {
-			return err
-		}
-		if err := platform.SavePlatformToken(refreshToken); err != nil {
-			return fmt.Errorf("failed to save platform token: %w", err)
-		}
-		_ = auth.RemoveRefreshToken()
-		if err := setTeamOnPlatformLogin(cmd, tokenTeam); err != nil {
+		if err := savePlatformLogin(cmd, refreshToken, host); err != nil {
 			return err
 		}
 	} else {
@@ -346,6 +338,41 @@ func tenantLoginURL(host, callbackURL string) string {
 		tenantURL = "https://" + tenantURL
 	}
 	return tenantURL + "/auth/login?cliReturnTo=" + neturl.QueryEscape(callbackURL)
+}
+
+func savePlatformLogin(cmd *cobra.Command, token, host string) error {
+	if err := checkPlatformTokenAPIHost(token, host); err != nil {
+		return err
+	}
+	tokenTeam, err := platformLoginTeam(cmd, token)
+	if err != nil {
+		return err
+	}
+	if err := platform.SavePlatformToken(token); err != nil {
+		return fmt.Errorf("failed to save platform token: %w", err)
+	}
+	_ = auth.RemoveRefreshToken()
+	return setTeamOnPlatformLogin(cmd, tokenTeam)
+}
+
+func checkPlatformTokenAPIHost(token, flagHost string) error {
+	apiURL := platform.APIURLFromToken(token)
+	u, err := neturl.Parse(apiURL)
+	if err != nil || u.Hostname() == "" {
+		return fmt.Errorf("refusing to save the platform token: its API URL %q is not a valid URL", apiURL)
+	}
+	if !isAllowedPlatformAPIURL(u, tenantHostFromFlag(flagHost)) {
+		return fmt.Errorf("refusing to save the platform token: its API host %q is not the --host tenant host, a CloudQuery domain or loopback, or it does not use https", u.Host)
+	}
+	return nil
+}
+
+func isAllowedPlatformAPIURL(u *neturl.URL, tenantHost string) bool {
+	if isLoopbackHost(u.Hostname()) {
+		return u.Scheme == "http" || u.Scheme == "https"
+	}
+	tenantHostname := (&neturl.URL{Host: tenantHost}).Hostname()
+	return u.Scheme == "https" && isTrustedTenantHost(u.Hostname(), tenantHostname)
 }
 
 func platformLoginTeam(cmd *cobra.Command, token string) (string, error) {

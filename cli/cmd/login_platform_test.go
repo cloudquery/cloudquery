@@ -289,3 +289,58 @@ func TestCallbackHandler(t *testing.T) {
 		require.Equal(t, "https://accounts.cloudquery.io/success-close", w.Header().Get("Location"))
 	})
 }
+
+func platformTestTokenForAPIURL(apiURL string) string {
+	payload := base64.RawURLEncoding.EncodeToString([]byte(`{"u":"` + apiURL + `","tm":"acme"}`))
+	return "cqpd_" + payload + "." + base64.RawURLEncoding.EncodeToString([]byte("sig"))
+}
+
+func TestCheckPlatformTokenAPIHost(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		apiURL   string
+		flagHost string
+		wantErr  bool
+	}{
+		{name: "trusted tenant domain", apiURL: "https://acme.mycloudquery.com"},
+		{name: "trusted platform domain with api path", apiURL: "https://acme.us.platform.cloudquery.io/api"},
+		{name: "host given with --host", apiURL: "https://platform.example.com", flagHost: "platform.example.com"},
+		{name: "host given with --host as a URL", apiURL: "https://platform.example.com:8443", flagHost: "https://platform.example.com:8443"},
+		{name: "trusted tenant domain with explicit port", apiURL: "https://acme.cloudquery.io:443"},
+		{name: "host given with --host and an explicit port in the token", apiURL: "https://platform.example.com:443", flagHost: "platform.example.com"},
+		{name: "--host match ignores case", apiURL: "https://Platform.Example.com", flagHost: "platform.example.com"},
+		{name: "loopback name", apiURL: "http://localhost:3000"},
+		{name: "loopback address", apiURL: "http://127.0.0.1:3000"},
+		{name: "untrusted host", apiURL: "https://evil.example.com", wantErr: true},
+		{name: "untrusted host that differs from --host", apiURL: "https://evil.example.com", flagHost: "platform.example.com", wantErr: true},
+		{name: "lookalike of a trusted domain", apiURL: "https://cloudquery.io.evil.example.com", wantErr: true},
+		{name: "user info hides the real host", apiURL: "https://acme.cloudquery.io@evil.example.com", wantErr: true},
+		{name: "plain http to a trusted domain", apiURL: "http://acme.mycloudquery.com", wantErr: true},
+		{name: "plain http to the --host host", apiURL: "http://platform.example.com", flagHost: "platform.example.com", wantErr: true},
+		{name: "no scheme", apiURL: "acme.mycloudquery.com", wantErr: true},
+		{name: "empty api url", apiURL: "", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkPlatformTokenAPIHost(platformTestTokenForAPIURL(tc.apiURL), tc.flagHost)
+			if tc.wantErr {
+				require.ErrorContains(t, err, "refusing to save the platform token")
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestCheckPlatformTokenAPIHostRejectsMalformedToken(t *testing.T) {
+	require.ErrorContains(t, checkPlatformTokenAPIHost("cqpd_not-base64.sig", ""), "refusing to save the platform token")
+}
+
+func TestSavePlatformLoginRefusesUntrustedAPIHostBeforePersisting(t *testing.T) {
+	cmd := newLoginTestCmd(t)
+
+	err := savePlatformLogin(cmd, platformTestTokenForAPIURL("https://evil.example.com"), "")
+	require.ErrorContains(t, err, `"evil.example.com"`)
+
+	_, err = config.GetValue("team")
+	require.Error(t, err, "the team must not be saved when the token is refused")
+}
