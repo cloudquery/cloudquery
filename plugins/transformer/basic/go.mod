@@ -9,7 +9,7 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/tidwall/gjson v1.20.6
 	github.com/tidwall/pretty v1.3.1
-	github.com/tidwall/sjson v1.2.7
+	github.com/tidwall/sjson v1.2.11
 )
 
 require (
