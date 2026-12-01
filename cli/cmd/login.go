@@ -176,8 +176,11 @@ func isTrustedTenantHost(host, tenantHost string) bool {
 }
 
 func tenantHostFromFlag(host string) string {
+	if host == "" {
+		return ""
+	}
 	if !strings.Contains(host, "://") {
-		return host
+		host = "https://" + host
 	}
 	u, err := neturl.Parse(host)
 	if err != nil {

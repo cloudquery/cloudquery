@@ -10,7 +10,9 @@ import (
 	"os"
 	"testing"
 
+	"github.com/cloudquery/cloudquery-api-go/auth"
 	"github.com/cloudquery/cloudquery-api-go/config"
+	"github.com/cloudquery/cloudquery/cli/v6/internal/platform"
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 )
@@ -308,6 +310,8 @@ func TestCheckPlatformTokenAPIHost(t *testing.T) {
 		{name: "host given with --host as a URL", apiURL: "https://platform.example.com:8443", flagHost: "https://platform.example.com:8443"},
 		{name: "trusted tenant domain with explicit port", apiURL: "https://acme.cloudquery.io:443"},
 		{name: "host given with --host and an explicit port in the token", apiURL: "https://platform.example.com:443", flagHost: "platform.example.com"},
+		{name: "--host with a trailing slash", apiURL: "https://acme.example.com", flagHost: "acme.example.com/"},
+		{name: "--host as a URL with a trailing slash", apiURL: "https://acme.example.com", flagHost: "https://acme.example.com/"},
 		{name: "--host match ignores case", apiURL: "https://Platform.Example.com", flagHost: "platform.example.com"},
 		{name: "loopback name", apiURL: "http://localhost:3000"},
 		{name: "loopback address", apiURL: "http://127.0.0.1:3000"},
@@ -337,10 +341,17 @@ func TestCheckPlatformTokenAPIHostRejectsMalformedToken(t *testing.T) {
 
 func TestSavePlatformLoginRefusesUntrustedAPIHostBeforePersisting(t *testing.T) {
 	cmd := newLoginTestCmd(t)
+	require.NoError(t, config.SetDataHome(t.TempDir()))
+	t.Cleanup(func() { require.NoError(t, config.UnsetDataHome()) })
+	require.NoError(t, auth.SaveRefreshToken("cloud-refresh-token"))
 
 	err := savePlatformLogin(cmd, platformTestTokenForAPIURL("https://evil.example.com"), "")
 	require.ErrorContains(t, err, `"evil.example.com"`)
 
+	require.Empty(t, platform.ReadPlatformToken(), "the platform token must not be saved when it is refused")
+	refreshToken, err := auth.ReadRefreshToken()
+	require.NoError(t, err)
+	require.Equal(t, "cloud-refresh-token", refreshToken, "the cloud refresh token must stay when the platform token is refused")
 	_, err = config.GetValue("team")
 	require.Error(t, err, "the team must not be saved when the token is refused")
 }
