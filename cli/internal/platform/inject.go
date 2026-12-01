@@ -129,7 +129,7 @@ func DetectTenantForInit(ctx context.Context, logger zerolog.Logger, cloudToken,
 	// A directly supplied cqpd_ token already identifies the tenant and carries its
 	// URL; pins + the recommended source config are fetched with that same token.
 	if t := platformToken(); t != "" {
-		u := apiURLFromToken(t)
+		u := APIURLFromToken(t)
 		if u == "" {
 			return &TenantInit{}, nil // tenant present, but no url to reach endpoints
 		}
@@ -240,10 +240,10 @@ func resolveCloudTenant(ctx context.Context, logger zerolog.Logger, cloudToken, 
 	return cl, tenant, true
 }
 
-// apiURLFromToken reads the api_url (`u`) claim from a cqpd_ token's payload
+// APIURLFromToken reads the api_url (`u`) claim from a cqpd_ token's payload
 // without verifying the signature. Returns "" for a malformed token or one that
 // carries no url. Mirrors the destination plugin's decoder (separate repos).
-func apiURLFromToken(token string) string {
+func APIURLFromToken(token string) string {
 	apiURL, _ := decodeCQPDClaims(token)
 	return apiURL
 }
@@ -305,7 +305,7 @@ func PropagatePluginCredential(token string) {
 // without a session mint (which is where the non-headless flow gets it).
 // Best-effort: "" on any failure, so the caller falls back to the CLI default.
 func recommendedVersionFromWhoami(ctx context.Context, logger zerolog.Logger, cqpdToken string) string {
-	apiURL := apiURLFromToken(cqpdToken)
+	apiURL := APIURLFromToken(cqpdToken)
 	if apiURL == "" {
 		logger.Debug().Msg("platform destination: token carries no api_url; skipping whoami version lookup, using default")
 		return ""
@@ -371,7 +371,7 @@ func resolvePlatformSession(ctx context.Context, logger zerolog.Logger, cloudTok
 		return "", "", false, false
 	}
 	if t := platformToken(); t != "" {
-		u := apiURLFromToken(t)
+		u := APIURLFromToken(t)
 		if u == "" {
 			logger.Debug().Msg("platform: direct token carries no api_url; cannot reach external-syncs endpoints")
 			return "", "", false, false
