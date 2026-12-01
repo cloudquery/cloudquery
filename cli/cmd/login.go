@@ -51,7 +51,7 @@ cloudquery login
 # Log in to a specific team
 cloudquery login --team my-team
 
-# Log in directly to a CloudQuery Platform tenant
+# Log in to a CloudQuery Platform tenant
 cloudquery login --host my-tenant.mycloudquery.com
 `
 )
@@ -79,7 +79,7 @@ func newCmdLogin() *cobra.Command {
 		},
 	}
 	loginCmd.Flags().StringP("team", "t", "", "Team to login to. Specify the team name, e.g. 'my-team' (not the display name)")
-	loginCmd.Flags().String("host", "", "CloudQuery Platform tenant host to log in to directly, e.g. 'acme.mycloudquery.com', skipping the email-based routing")
+	loginCmd.Flags().String("host", "", "CloudQuery Platform tenant host to log in to, e.g. 'acme.mycloudquery.com'. Required to log in to a CloudQuery Platform tenant")
 	return loginCmd
 }
 
@@ -143,19 +143,19 @@ func (s loginSession) loginURL(listenerAddr net.Addr) string {
 	return cloudLoginURL(s.accountsURL, returnTo)
 }
 
-func (s loginSession) exchangeBaseURL(origin string) string {
+func (s loginSession) exchangeBaseURL() string {
 	if s.host != "" {
 		return tenantBaseURL(s.host) + "/api"
-	}
-	if isTrustedTenantOrigin(origin) {
-		return originURL(origin, "/api")
 	}
 	return s.cloudAPIURL
 }
 
-func isTrustedTenantOrigin(origin string) bool {
+func routedTenantHost(origin string) string {
 	u, err := neturl.Parse(origin)
-	return err == nil && u.Scheme == "https" && isValidRedirect(origin, "")
+	if err != nil || u.Scheme != "https" || !isValidRedirect(origin, "") {
+		return ""
+	}
+	return u.Host
 }
 
 func callbackURL(listenerAddr net.Addr, state, codeChallenge string) string {
@@ -188,7 +188,12 @@ func (s loginSession) callbackHandler(onToken func(token, loginServer string)) h
 			return
 		}
 		origin := query.Get("origin")
-		exchangeBaseURL := s.exchangeBaseURL(origin)
+		if tenant := routedTenantHost(origin); s.host == "" && tenant != "" && tenant != loginServerName(s.accountsURL) {
+			fmt.Fprintf(os.Stderr, "warning: the login was routed to the CloudQuery Platform tenant %s. Stop this command and run `cloudquery login --host %s`\n", tenant, tenant)
+			http.Error(w, "Run `cloudquery login --host "+tenant+"` to log in to this tenant.", http.StatusBadRequest)
+			return
+		}
+		exchangeBaseURL := s.exchangeBaseURL()
 		token, err := s.exchangeCode(context.WithoutCancel(r.Context()), exchangeBaseURL, code)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "warning: failed to exchange the login code: %q. If you signed in and see this, run `cloudquery login` again. Still waiting for the browser login to finish\n", err.Error())
@@ -214,7 +219,9 @@ func (s loginSession) callbackHandler(onToken func(token, loginServer string)) h
 	}
 }
 
-const upgradeLoginServerHint = "The login page does not support one-time login codes yet. If you sign in to a self-hosted CloudQuery Platform, upgrade it, or use an older CLI version."
+const minLoginCodePlatformVersion = "v2.146.0"
+
+const upgradeLoginServerHint = "The login page does not support one-time login codes yet. If you sign in to a self-hosted CloudQuery Platform, upgrade it to " + minLoginCodePlatformVersion + " or later, or use an older CLI version."
 
 var loginCodePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
@@ -404,7 +411,7 @@ func runLogin(ctx context.Context, cmd *cobra.Command) (err error) {
 		if err != nil {
 			return err
 		}
-		loginServer = loginServerName(login.exchangeBaseURL(""))
+		loginServer = loginServerName(login.exchangeBaseURL())
 	} else {
 		defer page.remove()
 		fmt.Printf("Opened browser at %s. Waiting for authentication to complete.\n", url)
@@ -487,7 +494,7 @@ func exchangePastedLoginCode(ctx context.Context, login loginSession, code strin
 	if !loginCodePattern.MatchString(code) {
 		return "", errors.New("the pasted value is not a one-time login code. " + upgradeLoginServerHint)
 	}
-	token, err := login.exchangeCode(ctx, login.exchangeBaseURL(""), code)
+	token, err := login.exchangeCode(ctx, login.exchangeBaseURL(), code)
 	if err != nil && login.host == "" {
 		return "", fmt.Errorf("failed to exchange the login code: %w. Hint: if you signed in to a CloudQuery Platform tenant, run `cloudquery login --host <tenant host>`", err)
 	}

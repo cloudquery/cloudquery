@@ -255,7 +255,6 @@ func TestCallbackHandlerReportsTheLoginServer(t *testing.T) {
 		want   string
 	}{
 		{name: "cloud login", want: "api.cloudquery.io"},
-		{name: "tenant origin", origin: "https://acme.mycloudquery.com", want: "acme.mycloudquery.com"},
 		{name: "--host", host: "platform.example.com", want: "platform.example.com"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -296,25 +295,55 @@ func TestCallbackHandlerKeepsWaitingWhenTheCodeExchangeFails(t *testing.T) {
 
 func TestLoginCodeExchangeBaseURL(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		host   string
-		origin string
-		want   string
+		name string
+		host string
+		want string
 	}{
 		{name: "cloud login", want: "https://api.cloudquery.io"},
-		{name: "cloud login routed to a tenant", origin: "https://acme.mycloudquery.com", want: "https://acme.mycloudquery.com/api"},
-		{name: "untrusted origin falls back to cloud", origin: "https://evil.example.com", want: "https://api.cloudquery.io"},
-		{name: "loopback origin falls back to cloud", origin: "http://127.0.0.1:4040", want: "https://api.cloudquery.io"},
-		{name: "localhost origin falls back to cloud", origin: "http://localhost:4040", want: "https://api.cloudquery.io"},
-		{name: "plain http tenant origin falls back to cloud", origin: "http://acme.mycloudquery.com", want: "https://api.cloudquery.io"},
-		{name: "user info in the origin is dropped", origin: "https://user:pass@acme.mycloudquery.com", want: "https://acme.mycloudquery.com/api"},
 		{name: "--host", host: "acme.mycloudquery.com", want: "https://acme.mycloudquery.com/api"},
-		{name: "--host wins over the origin", host: "acme.mycloudquery.com", origin: "https://other.mycloudquery.com", want: "https://acme.mycloudquery.com/api"},
 		{name: "--host with a scheme for local development", host: "http://localhost:3000", want: "http://localhost:3000/api"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			require.Equal(t, tc.want, newTestLoginSession(tc.host, nil).exchangeBaseURL(tc.origin))
+			require.Equal(t, tc.want, newTestLoginSession(tc.host, nil).exchangeBaseURL())
 		})
+	}
+}
+
+func TestCallbackHandlerRefusesATenantRoutedLoginWithoutHost(t *testing.T) {
+	for _, origin := range []string{"https://acme.mycloudquery.com", "https://acme.cloudquery.io", "https://user:pass@acme.mycloudquery.com"} {
+		called := false
+		h := newTestLoginSession("", failIfExchanged(t)).callbackHandler(func(string, string) { called = true })
+		w := httptest.NewRecorder()
+		stderr := captureStderr(t, func() {
+			h(w, httptest.NewRequest(http.MethodGet, "/callback?state=STATE&code=CODE&origin="+neturl.QueryEscape(origin), nil))
+		})
+
+		require.Equal(t, http.StatusBadRequest, w.Code, "origin %q", origin)
+		require.False(t, called, "origin %q", origin)
+		require.Contains(t, stderr, "cloudquery login --host acme.", "origin %q", origin)
+		require.Contains(t, w.Body.String(), "cloudquery login --host acme.", "origin %q", origin)
+	}
+}
+
+func TestCallbackHandlerExchangesWithTheCloudAPIForOtherOrigins(t *testing.T) {
+	for _, origin := range []string{
+		"",
+		"https://accounts.cloudquery.io",
+		"https://evil.example.com",
+		"http://127.0.0.1:4040",
+		"http://localhost:4040",
+		"http://acme.mycloudquery.com",
+	} {
+		var gotBaseURL string
+		h := newTestLoginSession("", func(_ context.Context, apiBaseURL, _ string) (string, error) {
+			gotBaseURL = apiBaseURL
+			return "firebase-refresh-token", nil
+		}).callbackHandler(func(string, string) {})
+		w := httptest.NewRecorder()
+		h(w, httptest.NewRequest(http.MethodGet, "/callback?state=STATE&code=CODE&origin="+neturl.QueryEscape(origin), nil))
+
+		require.Equal(t, http.StatusSeeOther, w.Code, "origin %q", origin)
+		require.Equal(t, "https://api.cloudquery.io", gotBaseURL, "origin %q", origin)
 	}
 }
 
