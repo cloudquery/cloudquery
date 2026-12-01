@@ -35,7 +35,7 @@ require (
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
 	github.com/thoas/go-funk v0.9.3
-	github.com/yuin/goldmark/v2 v2.1.8
+	github.com/yuin/goldmark/v2 v2.1.16
 	go.opentelemetry.io/collector/component v1.69.0
 	go.opentelemetry.io/collector/config/configgrpc v1.69.0
 	go.opentelemetry.io/collector/config/confighttp v0.163.0
