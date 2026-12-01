@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -39,7 +40,9 @@ func TestOpenLoginPageKeepsTheLoginURLOutOfTheBrowserCommand(t *testing.T) {
 
 	info, err := os.Stat(page.path)
 	require.NoError(t, err)
-	require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		require.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	}
 
 	content, err := os.ReadFile(page.path)
 	require.NoError(t, err)
