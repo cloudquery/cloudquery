@@ -141,7 +141,7 @@ func TestLoginCallbackRoundTrip(t *testing.T) {
 				return tc.token, nil
 			}
 			var got string
-			srv := httptest.NewUnstartedServer(login.handler(func(token string) { got = token }))
+			srv := httptest.NewUnstartedServer(login.handler(func(token, _ string) { got = token }))
 			srv.Listener = listener
 			srv.Start()
 			t.Cleanup(srv.Close)
@@ -201,7 +201,7 @@ func TestCallbackHandlerRejectsMissingOrWrongState(t *testing.T) {
 		"code=attacker-code&state=STATE2",
 	} {
 		called := false
-		h := newTestLoginSession("", failIfExchanged(t)).callbackHandler(func(string) { called = true })
+		h := newTestLoginSession("", failIfExchanged(t)).callbackHandler(func(string, string) { called = true })
 		w := httptest.NewRecorder()
 		stderr := captureStderr(t, func() {
 			h(w, httptest.NewRequest(http.MethodGet, "/callback?"+query, nil))
@@ -220,7 +220,7 @@ func TestCallbackHandlerRejectsEmptyCode(t *testing.T) {
 		"state=STATE&code=",
 	} {
 		called := false
-		h := newTestLoginSession("", failIfExchanged(t)).callbackHandler(func(string) { called = true })
+		h := newTestLoginSession("", failIfExchanged(t)).callbackHandler(func(string, string) { called = true })
 		w := httptest.NewRecorder()
 		stderr := captureStderr(t, func() {
 			h(w, httptest.NewRequest(http.MethodGet, "/callback?"+query, nil))
@@ -235,7 +235,7 @@ func TestCallbackHandlerRejectsEmptyCode(t *testing.T) {
 
 func TestCallbackHandlerRejectsATokenInsteadOfACode(t *testing.T) {
 	called := false
-	h := newTestLoginSession("", failIfExchanged(t)).callbackHandler(func(string) { called = true })
+	h := newTestLoginSession("", failIfExchanged(t)).callbackHandler(func(string, string) { called = true })
 	w := httptest.NewRecorder()
 	stderr := captureStderr(t, func() {
 		h(w, httptest.NewRequest(http.MethodGet, "/callback?state=STATE&token=forged-token", nil))
@@ -244,6 +244,27 @@ func TestCallbackHandlerRejectsATokenInsteadOfACode(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, w.Code)
 	require.False(t, called)
 	require.Contains(t, stderr, "rejected a login callback that carries a token instead of a one-time login code")
+	require.Contains(t, stderr, "upgrade it")
+}
+
+func TestCallbackHandlerReportsTheLoginServer(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		host   string
+		origin string
+		want   string
+	}{
+		{name: "cloud login", want: "api.cloudquery.io"},
+		{name: "tenant origin", origin: "https://acme.mycloudquery.com", want: "acme.mycloudquery.com"},
+		{name: "--host", host: "platform.example.com", want: "platform.example.com"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotServer string
+			h := newTestLoginSession(tc.host, exchangeReturning("firebase-refresh-token")).callbackHandler(func(_, server string) { gotServer = server })
+			h(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/callback?state=STATE&code=CODE&origin="+neturl.QueryEscape(tc.origin), nil))
+			require.Equal(t, tc.want, gotServer)
+		})
+	}
 }
 
 func TestCallbackHandlerKeepsWaitingWhenTheCodeExchangeFails(t *testing.T) {
@@ -256,7 +277,7 @@ func TestCallbackHandlerKeepsWaitingWhenTheCodeExchangeFails(t *testing.T) {
 		}
 		return "firebase-refresh-token", nil
 	})
-	h := login.callbackHandler(func(token string) { got = token })
+	h := login.callbackHandler(func(token, _ string) { got = token })
 
 	w := httptest.NewRecorder()
 	stderr := captureStderr(t, func() {
@@ -317,7 +338,7 @@ func TestCallbackHandler(t *testing.T) {
 
 	call := func(token, origin string) *httptest.ResponseRecorder {
 		var got string
-		h := newTestLoginSession("platform.example.com", exchangeReturning(token)).callbackHandler(func(t string) { got = t })
+		h := newTestLoginSession("platform.example.com", exchangeReturning(token)).callbackHandler(func(t, _ string) { got = t })
 		w := httptest.NewRecorder()
 		h(w, httptest.NewRequest(http.MethodGet, "/callback?state=STATE&code=CODE&origin="+neturl.QueryEscape(origin), nil))
 		require.Equal(t, token, got)

@@ -99,6 +99,8 @@ func TestLoginCodeExchangeRejectsAnEmptyToken(t *testing.T) {
 	require.ErrorContains(t, err, "empty token")
 }
 
+const pastedLoginCode = "Dx1sbqEf1bJ3n5kX9YzQhVv2c7Wm0aLpR4tGu8NoIeK"
+
 func TestExchangePastedLoginCode(t *testing.T) {
 	t.Run("an empty code is rejected before any exchange", func(t *testing.T) {
 		_, err := exchangePastedLoginCode(context.Background(), newTestLoginSession("", failIfExchanged(t)), "")
@@ -111,7 +113,7 @@ func TestExchangePastedLoginCode(t *testing.T) {
 			gotBaseURL = apiBaseURL
 			return "firebase-refresh-token", nil
 		})
-		token, err := exchangePastedLoginCode(context.Background(), login, "CODE")
+		token, err := exchangePastedLoginCode(context.Background(), login, pastedLoginCode)
 		require.NoError(t, err)
 		require.Equal(t, "firebase-refresh-token", token)
 		require.Equal(t, "https://api.cloudquery.io", gotBaseURL)
@@ -121,8 +123,14 @@ func TestExchangePastedLoginCode(t *testing.T) {
 		login := newTestLoginSession("", func(context.Context, string, string) (string, error) {
 			return "", errors.New("invalid or expired login code")
 		})
-		_, err := exchangePastedLoginCode(context.Background(), login, "CODE")
+		_, err := exchangePastedLoginCode(context.Background(), login, pastedLoginCode)
 		require.ErrorContains(t, err, "cloudquery login --host")
+	})
+
+	t.Run("a pasted token from an older login page is rejected before any exchange", func(t *testing.T) {
+		_, err := exchangePastedLoginCode(context.Background(), newTestLoginSession("", failIfExchanged(t)), "AMf-vBz_old-firebase-refresh-token-shown-by-an-older-login-page")
+		require.ErrorContains(t, err, "not a one-time login code")
+		require.ErrorContains(t, err, "upgrade it")
 	})
 }
 
@@ -135,4 +143,14 @@ func TestLoginCodeExchangeReportsANonJSONError(t *testing.T) {
 	login := newLoginSession("https://accounts.cloudquery.io", srv.URL, "")
 	_, err := login.exchangeCode(context.Background(), srv.URL, "CODE")
 	require.EqualError(t, err, "login code exchange returned 502 Bad Gateway")
+}
+
+func TestLoginCodeExchangeHintsAnUpgradeWhenTheServerHasNoExchange(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(srv.Close)
+
+	login := newLoginSession("https://accounts.cloudquery.io", srv.URL, "")
+	_, err := login.exchangeCode(context.Background(), srv.URL+"/api", "CODE")
+	require.ErrorContains(t, err, "does not support the login code exchange")
+	require.ErrorContains(t, err, "upgrade it")
 }

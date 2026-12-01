@@ -16,6 +16,7 @@ import (
 	neturl "net/url"
 	"os"
 	"os/signal"
+	"regexp"
 	"strconv"
 	"strings"
 	gosync "sync"
@@ -124,7 +125,7 @@ func s256CodeChallenge(codeVerifier string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-func (s loginSession) handler(onToken func(string)) http.Handler {
+func (s loginSession) handler(onToken func(token, loginServer string)) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/callback", s.callbackHandler(onToken))
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
@@ -166,7 +167,7 @@ func cloudLoginURL(accountsURL, callbackURL string) string {
 	return accountsURL + "?returnTo=" + neturl.QueryEscape(callbackURL)
 }
 
-func (s loginSession) callbackHandler(onToken func(string)) http.HandlerFunc {
+func (s loginSession) callbackHandler(onToken func(token, loginServer string)) http.HandlerFunc {
 	tenantHost := tenantHostFromFlag(s.host)
 	return func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
@@ -177,7 +178,7 @@ func (s loginSession) callbackHandler(onToken func(string)) http.HandlerFunc {
 		}
 		code := query.Get("code")
 		if code == "" && query.Get("token") != "" {
-			fmt.Fprintln(os.Stderr, "warning: rejected a login callback that carries a token instead of a one-time login code. The login page may not support this CLI version yet. Still waiting for the browser login to finish")
+			fmt.Fprintln(os.Stderr, "warning: rejected a login callback that carries a token instead of a one-time login code. "+upgradeLoginServerHint+" Still waiting for the browser login to finish")
 			http.Error(w, "this CLI version needs a one-time login code", http.StatusBadRequest)
 			return
 		}
@@ -187,13 +188,14 @@ func (s loginSession) callbackHandler(onToken func(string)) http.HandlerFunc {
 			return
 		}
 		origin := query.Get("origin")
-		token, err := s.exchangeCode(context.WithoutCancel(r.Context()), s.exchangeBaseURL(origin), code)
+		exchangeBaseURL := s.exchangeBaseURL(origin)
+		token, err := s.exchangeCode(context.WithoutCancel(r.Context()), exchangeBaseURL, code)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "warning: failed to exchange the login code: %q. If you signed in and see this, run `cloudquery login` again. Still waiting for the browser login to finish\n", err.Error())
 			http.Error(w, "The login code exchange failed. Run `cloudquery login` again.", http.StatusBadRequest)
 			return
 		}
-		onToken(token)
+		onToken(token, loginServerName(exchangeBaseURL))
 
 		if platform.IsPlatformToken(token) {
 			if isValidRedirect(origin, tenantHost) {
@@ -212,7 +214,19 @@ func (s loginSession) callbackHandler(onToken func(string)) http.HandlerFunc {
 	}
 }
 
+const upgradeLoginServerHint = "The login page does not support one-time login codes yet. If you sign in to a self-hosted CloudQuery Platform, upgrade it, or use an older CLI version."
+
+var loginCodePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+
 var loginExchangeClient = &http.Client{Timeout: 30 * time.Second}
+
+func loginServerName(apiBaseURL string) string {
+	u, err := neturl.Parse(apiBaseURL)
+	if err != nil || u.Host == "" {
+		return apiBaseURL
+	}
+	return u.Host
+}
 
 func exchangeLoginCode(ctx context.Context, apiBaseURL, code, codeVerifier string) (string, error) {
 	body, err := json.Marshal(map[string]string{"code": code, "code_verifier": codeVerifier})
@@ -233,6 +247,9 @@ func exchangeLoginCode(ctx context.Context, apiBaseURL, code, codeVerifier strin
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if err != nil {
 		return "", err
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return "", fmt.Errorf("%s does not support the login code exchange. %s", loginServerName(apiBaseURL), upgradeLoginServerHint)
 	}
 	if resp.StatusCode != http.StatusOK {
 		var apiErr struct {
@@ -329,6 +346,7 @@ func runLogin(ctx context.Context, cmd *cobra.Command) (err error) {
 	accountsURL := env.GetEnvOrDefault("CLOUDQUERY_ACCOUNTS_URL", defaultAccountsURL)
 
 	refreshToken := ""
+	loginServer := ""
 	gotToken := make(chan struct{})
 	var once gosync.Once
 	host, _ := cmd.Flags().GetString("host")
@@ -339,9 +357,10 @@ func runLogin(ctx context.Context, cmd *cobra.Command) (err error) {
 	login := newLoginSession(accountsURL, env.GetEnvOrDefault(envAPIURL, defaultAPIURL), host)
 	url := login.loginURL(listener.Addr())
 	server := http.Server{
-		Handler: login.handler(func(token string) {
+		Handler: login.handler(func(token, server string) {
 			once.Do(func() {
 				refreshToken = token
+				loginServer = server
 				close(gotToken)
 			})
 		}),
@@ -384,6 +403,7 @@ func runLogin(ctx context.Context, cmd *cobra.Command) (err error) {
 		if err != nil {
 			return err
 		}
+		loginServer = loginServerName(login.exchangeBaseURL(""))
 	} else {
 		fmt.Printf("Opened browser at %s. Waiting for authentication to complete.\n", url)
 
@@ -399,7 +419,7 @@ func runLogin(ctx context.Context, cmd *cobra.Command) (err error) {
 		return errors.New("failed to get refresh token")
 	}
 
-	fmt.Println("Authenticating...")
+	fmt.Printf("Authenticating with %s...\n", loginServer)
 
 	if platform.IsPlatformToken(refreshToken) {
 		tokenTeam, err := platformLoginTeam(cmd, refreshToken)
@@ -458,6 +478,9 @@ func runLogin(ctx context.Context, cmd *cobra.Command) (err error) {
 func exchangePastedLoginCode(ctx context.Context, login loginSession, code string) (string, error) {
 	if code == "" {
 		return "", errors.New("missing login code")
+	}
+	if !loginCodePattern.MatchString(code) {
+		return "", errors.New("the pasted value is not a one-time login code. " + upgradeLoginServerHint)
 	}
 	token, err := login.exchangeCode(ctx, login.exchangeBaseURL(""), code)
 	if err != nil && login.host == "" {
