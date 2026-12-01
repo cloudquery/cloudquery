@@ -414,7 +414,7 @@ func runLogin(ctx context.Context, cmd *cobra.Command) (err error) {
 		loginServer = loginServerName(login.exchangeBaseURL())
 	} else {
 		defer page.remove()
-		fmt.Printf("Opened browser at %s. Waiting for authentication to complete.\n", url)
+		fmt.Printf("Opened the browser. If it shows no CloudQuery login page, open this URL: %s\nWaiting for authentication to complete.\n", url)
 
 		// Wait for an OS signal to begin shutting down.
 		select {
