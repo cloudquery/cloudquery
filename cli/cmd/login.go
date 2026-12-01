@@ -27,10 +27,10 @@ import (
 	"github.com/cloudquery/cloudquery-api-go/auth"
 	"github.com/cloudquery/cloudquery-api-go/config"
 	"github.com/cloudquery/cloudquery/cli/v6/internal/analytics"
+	"github.com/cloudquery/cloudquery/cli/v6/internal/api"
 	"github.com/cloudquery/cloudquery/cli/v6/internal/env"
 	"github.com/cloudquery/cloudquery/cli/v6/internal/platform"
 	"github.com/cloudquery/cloudquery/cli/v6/internal/team"
-	"github.com/pkg/browser"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
@@ -379,7 +379,8 @@ func runLogin(ctx context.Context, cmd *cobra.Command) (err error) {
 		return err
 	}
 
-	if err := browser.OpenURL(url); err != nil {
+	page, err := openLoginPage(url)
+	if err != nil {
 		fmt.Printf("Failed to open browser. Please open %s manually and paste the login code below:\n", url)
 
 		stdinFd := int(os.Stdin.Fd())
@@ -405,6 +406,7 @@ func runLogin(ctx context.Context, cmd *cobra.Command) (err error) {
 		}
 		loginServer = loginServerName(login.exchangeBaseURL(""))
 	} else {
+		defer page.remove()
 		fmt.Printf("Opened browser at %s. Waiting for authentication to complete.\n", url)
 
 		// Wait for an OS signal to begin shutting down.
@@ -413,6 +415,7 @@ func runLogin(ctx context.Context, cmd *cobra.Command) (err error) {
 			fmt.Println("Context cancelled. Shutting down server.")
 		case <-gotToken:
 		}
+		page.remove()
 	}
 
 	if refreshToken == "" {
@@ -433,6 +436,7 @@ func runLogin(ctx context.Context, cmd *cobra.Command) (err error) {
 		if err := setTeamOnPlatformLogin(cmd, tokenTeam); err != nil {
 			return err
 		}
+		cmd.Printf("Logged in to the CloudQuery Platform tenant %s.\n", loginServer)
 	} else {
 		if err := platform.RemovePlatformToken(); err != nil {
 			return fmt.Errorf("failed to remove previous platform token: %w", err)
@@ -452,6 +456,7 @@ func runLogin(ctx context.Context, cmd *cobra.Command) (err error) {
 		if err = setTeamOnLogin(ctx, cmd, token.Value); err != nil {
 			return fmt.Errorf("failed to set current team on login: %w", err)
 		}
+		printCloudAccount(ctx, cmd, token.Value)
 	}
 
 	// Create a context for the shutdown with a 15-second timeout.
@@ -621,4 +626,17 @@ func setTeamOnLogin(ctx context.Context, cmd *cobra.Command, token string) error
 	}
 
 	return nil
+}
+
+func printCloudAccount(ctx context.Context, cmd *cobra.Command, token string) {
+	cl, err := api.NewClient(token)
+	if err != nil {
+		return
+	}
+	resp, err := cl.GetCurrentUserWithResponse(ctx)
+	if err != nil || resp.JSON200 == nil {
+		cmd.PrintErrln("warning: could not read the account you logged in as")
+		return
+	}
+	cmd.Printf("Logged in to CloudQuery Cloud as %s.\n", resp.JSON200.Email)
 }
