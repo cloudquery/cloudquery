@@ -9,7 +9,7 @@ plugins {
     // Apply the application plugin to add support for building a CLI application in Java.
     id 'application'
     id "io.freefair.lombok" version "9.8.2"
-    id "com.diffplug.spotless" version "8.10.4"
+    id "com.diffplug.spotless" version "8.12.0"
 }
 
 repositories {
@@ -47,7 +47,7 @@ dependencies {
     implementation 'org.apache.logging.log4j:log4j-core:2.26.1'
 
     implementation 'io.cloudquery:plugin-pb-java:0.0.46'
-    implementation 'io.cloudquery:plugin-sdk-java:0.0.50'
+    implementation 'io.cloudquery:plugin-sdk-java:0.0.51'
 }
 
 // Apply a specific Java toolchain to ease working on different environments.
