@@ -83,7 +83,7 @@ func TestObfuscateColumns(t *testing.T) {
 	record := createTestRecord()
 	updater := New(record)
 
-	updatedRecord, err := updater.ObfuscateColumns([]string{"col1", "col3.foo.bar.0", "col3.foo.bar.1"}, true)
+	updatedRecord, err := updater.ObfuscateColumns([]string{"col1", "col3.foo.bar.0", "col3.foo.bar.1"}, true, nil)
 	require.NoError(t, err)
 
 	require.Equal(t, int64(3), updatedRecord.NumCols())
@@ -575,7 +575,7 @@ func TestObfuscateNestedColumnsWithGjsonSyntax(t *testing.T) {
 	updater := New(record)
 
 	// Test obfuscation using gjson syntax with # for array elements
-	updatedRecord, err := updater.ObfuscateColumns([]string{"col3.top_foo.#.foo"}, true)
+	updatedRecord, err := updater.ObfuscateColumns([]string{"col3.top_foo.#.foo"}, true, nil)
 	require.NoError(t, err)
 
 	require.Equal(t, int64(3), updatedRecord.NumCols())
@@ -619,7 +619,7 @@ func TestObfuscateDeeplyNestedColumnsWithGjsonSyntax(t *testing.T) {
 	updater := New(record)
 
 	// Test obfuscation using gjson syntax with multiple # for nested arrays
-	updatedRecord, err := updater.ObfuscateColumns([]string{"col3.object1.object2.#.nested_object1.nested_object2.#.nested2_object1"}, true)
+	updatedRecord, err := updater.ObfuscateColumns([]string{"col3.object1.object2.#.nested_object1.nested_object2.#.nested2_object1"}, true, nil)
 	require.NoError(t, err)
 
 	require.Equal(t, int64(3), updatedRecord.NumCols())
@@ -871,8 +871,8 @@ func TestObfuscateColumnsExcept_TopLevelKeepRedact(t *testing.T) {
 
 	require.Equal(t, "val1", updatedRecord.Column(0).(*array.String).Value(0))
 	require.Equal(t, "val2", updatedRecord.Column(0).(*array.String).Value(1))
-	require.Equal(t, redactValue([]byte("val3"), true), updatedRecord.Column(1).(*array.String).Value(0))
-	require.Equal(t, redactValue([]byte("val4"), true), updatedRecord.Column(1).(*array.String).Value(1))
+	require.Equal(t, redactValue([]byte("val3"), true, nil), updatedRecord.Column(1).(*array.String).Value(0))
+	require.Equal(t, redactValue([]byte("val4"), true, nil), updatedRecord.Column(1).(*array.String).Value(1))
 	require.Equal(t,
 		fmt.Sprintf(`{"%s":"81f2a9ddc7ae49a6b585358c6ff54bbd26613c4a46a988b614e42bc5729eda36"}`, redactedByCQJSONName),
 		updatedRecord.Column(2).ValueStr(0))
@@ -937,7 +937,7 @@ func TestObfuscateColumnsExcept_CQColumnsPassthrough(t *testing.T) {
 	require.Equal(t, "id1", updatedRecord.Column(0).(*array.String).Value(0), "_cq_id must pass through")
 	require.Equal(t, "t1", updatedRecord.Column(1).(*array.String).Value(0), "_cq_sync_time must pass through")
 	require.Equal(t, "n1", updatedRecord.Column(2).(*array.String).Value(0), "allowlisted column must be kept")
-	require.Equal(t, redactValue([]byte("s1"), true), updatedRecord.Column(3).(*array.String).Value(0), "non-allowlisted column must be redacted")
+	require.Equal(t, redactValue([]byte("s1"), true, nil), updatedRecord.Column(3).(*array.String).Value(0), "non-allowlisted column must be redacted")
 }
 
 func TestObfuscateColumnsExcept_IncludeSHAFalse(t *testing.T) {
@@ -1076,9 +1076,48 @@ func TestObfuscateColumns_IncludeSHAFalse(t *testing.T) {
 	record := createTestRecord()
 	updater := New(record)
 
-	updatedRecord, err := updater.ObfuscateColumns([]string{"col1"}, false)
+	updatedRecord, err := updater.ObfuscateColumns([]string{"col1"}, false, nil)
 	require.NoError(t, err)
 
 	require.Equal(t, redactedByCQMessageNoSHA, updatedRecord.Column(0).(*array.String).Value(0))
 	require.Equal(t, redactedByCQMessageNoSHA, updatedRecord.Column(0).(*array.String).Value(1))
+}
+
+func TestObfuscateColumns_HashKey(t *testing.T) {
+	keyA := []byte("0123456789abcdef0123456789abcdef")
+	keyB := []byte("fedcba9876543210fedcba9876543210")
+	columns := []string{"col1", "col3.foo.bar.0"}
+
+	withA, err := New(createTestRecord()).ObfuscateColumns(columns, true, keyA)
+	require.NoError(t, err)
+	againA, err := New(createTestRecord()).ObfuscateColumns(columns, true, keyA)
+	require.NoError(t, err)
+	withB, err := New(createTestRecord()).ObfuscateColumns(columns, true, keyB)
+	require.NoError(t, err)
+	plain, err := New(createTestRecord()).ObfuscateColumns(columns, true, nil)
+	require.NoError(t, err)
+
+	// HMAC-SHA256("0123456789abcdef0123456789abcdef", "val1"), so other code can compute the same value.
+	require.Equal(t,
+		redactedByCQMessage+" d2f15c80b63b561f50a25f7ad164727b9b072ec64735550f709af4205e433647",
+		withA.Column(0).ValueStr(0))
+
+	for _, col := range []int{0, 2} {
+		for row := 0; row < 2; row++ {
+			a := withA.Column(col).ValueStr(row)
+			assert.Equal(t, a, againA.Column(col).ValueStr(row), "same input and key must give the same hash")
+			assert.NotEqual(t, a, withB.Column(col).ValueStr(row), "another key must give another hash")
+			assert.NotEqual(t, a, plain.Column(col).ValueStr(row), "a plain SHA-256 must never match")
+		}
+	}
+	assert.NotEqual(t, withA.Column(0).ValueStr(0), withA.Column(0).ValueStr(1), "distinct values must stay distinct")
+}
+
+func TestObfuscateColumns_HashKeyJSONStringMatchesPlainColumn(t *testing.T) {
+	key := []byte("0123456789abcdef0123456789abcdef")
+	updated, err := New(createTestRecord()).ObfuscateColumns([]string{"col3.foo.bar.0"}, true, key)
+	require.NoError(t, err)
+
+	// col3.foo.bar.0 is the JSON string "a": the keyed hash covers a, not "a".
+	assert.Equal(t, redactValue([]byte("a"), true, key), gjson.Get(updated.Column(2).ValueStr(0), "foo.bar.0").String())
 }

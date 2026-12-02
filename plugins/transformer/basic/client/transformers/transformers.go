@@ -33,7 +33,7 @@ func NewFromSpec(sp spec.TransformationSpec) (*Transformer, error) {
 	case spec.KindAddPrimaryKeys:
 		tr.fn = AddPrimaryKeys(sp.Columns)
 	case spec.KindObfuscateColumns:
-		tr.fn = ObfuscateColumns(sp.Columns, sp.ShouldIncludeSHA())
+		tr.fn = ObfuscateColumns(sp.Columns, sp.ShouldIncludeSHA(), []byte(sp.HashKey))
 	case spec.KindObfuscateColumnsExcept:
 		tr.fn = ObfuscateColumnsExcept(sp.Columns, sp.ShouldIncludeSHA(), sp.UnmatchedMode())
 	case spec.KindChangeTableNames:
@@ -120,9 +120,9 @@ func DropRows(columnNames []string, value *string) TransformationFn {
 		return recordupdater.New(record).DropRows(columnNames, value)
 	}
 }
-func ObfuscateColumns(columnNames []string, includeSHA bool) TransformationFn {
+func ObfuscateColumns(columnNames []string, includeSHA bool, hashKey []byte) TransformationFn {
 	return func(record arrow.RecordBatch) (arrow.RecordBatch, error) {
-		return recordupdater.New(record).ObfuscateColumns(columnNames, includeSHA)
+		return recordupdater.New(record).ObfuscateColumns(columnNames, includeSHA, hashKey)
 	}
 }
 
