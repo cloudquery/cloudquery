@@ -1,0 +1,8 @@
+{
+  "name": "sort-files",
+  "private": true,
+  "dependencies": {
+    "json-sort-cli": "4.3.1",
+    "yaml-sort": "4.0.0"
+  }
+}

@@ -2,7 +2,9 @@ package recordupdater
 
 import (
 	"bytes"
+	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -51,9 +53,20 @@ func isPrimaryKeyField(f arrow.Field) bool {
 	return idx >= 0 && f.Metadata.Values()[idx] == schema.MetadataTrue
 }
 
-func redactValue(raw []byte, includeSHA bool) string {
+// hashValue returns the hex SHA-256 of raw, or its HMAC-SHA256 when hashKey is set.
+func hashValue(raw, hashKey []byte) string {
+	if len(hashKey) == 0 {
+		sum := sha256.Sum256(raw)
+		return hex.EncodeToString(sum[:])
+	}
+	mac := hmac.New(sha256.New, hashKey)
+	mac.Write(raw)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func redactValue(raw []byte, includeSHA bool, hashKey []byte) string {
 	if includeSHA {
-		return fmt.Sprintf("%s %x", redactedByCQMessage, sha256.Sum256(raw))
+		return redactedByCQMessage + " " + hashValue(raw, hashKey)
 	}
 	return redactedByCQMessageNoSHA
 }
@@ -85,8 +98,13 @@ func (r *RecordUpdater) RemoveColumns(columnNames []string) (arrow.RecordBatch, 
 	if len(jsonCols) > 0 {
 		for i, jcs := range r.jsonColIndicesByNames(jsonCols) {
 			bld := types.NewJSONBuilder(memory.NewGoAllocator())
-			for j := 0; j < r.record.Column(i).Len(); j++ {
-				valStr := r.record.Column(i).ValueStr(j)
+			col := r.record.Column(i)
+			for j := 0; j < col.Len(); j++ {
+				if !col.IsValid(j) {
+					bld.AppendNull()
+					continue
+				}
+				valStr := col.ValueStr(j)
 				if gjson.Valid(valStr) {
 					for _, jc := range jcs {
 						if val, err := sjson.Delete(valStr, jc.columnPath); err == nil {
@@ -176,7 +194,7 @@ func (r *RecordUpdater) ObfuscateSensitiveColumns(includeSHA bool) (arrow.Record
 	if len(sensitiveColumnsArr) == 0 {
 		return r.record, nil
 	}
-	return r.ObfuscateColumns(sensitiveColumnsArr, includeSHA)
+	return r.ObfuscateColumns(sensitiveColumnsArr, includeSHA, nil)
 }
 
 func (r *RecordUpdater) DropRows(columnNames []string, value *string) (arrow.RecordBatch, error) {
@@ -247,7 +265,9 @@ func (r *RecordUpdater) DropRows(columnNames []string, value *string) (arrow.Rec
 	return r.record, nil
 }
 
-func (r *RecordUpdater) ObfuscateColumns(columnNames []string, includeSHA bool) (arrow.RecordBatch, error) {
+// ObfuscateColumns replaces the listed columns with a redaction marker. When hashKey is set, the marker's hash is
+// an HMAC-SHA256 under that key instead of a plain SHA-256.
+func (r *RecordUpdater) ObfuscateColumns(columnNames []string, includeSHA bool, hashKey []byte) (arrow.RecordBatch, error) {
 	plainCols, jsonCols := r.splitJSONColumns(columnNames)
 
 	plainColIndex, err := r.colIndicesByNames(plainCols)
@@ -261,15 +281,15 @@ func (r *RecordUpdater) ObfuscateColumns(columnNames []string, includeSHA bool) 
 	for i, column := range oldRecord {
 		if _, ok := plainColIndex[i]; ok {
 			if column.DataType().ID() == arrow.STRING {
-				newColumns = append(newColumns, r.obfuscateColumn(column, includeSHA))
+				newColumns = append(newColumns, r.obfuscateColumn(column, includeSHA, hashKey))
 				continue
 			}
 			if _, ok := column.DataType().(*types.JSONType); ok {
-				newColumns = append(newColumns, r.obfuscateEntireJSONColumn(column, includeSHA))
+				newColumns = append(newColumns, r.obfuscateEntireJSONColumn(column, includeSHA, hashKey))
 				continue
 			}
 			if column.DataType().ID() == arrow.BINARY {
-				newColumns = append(newColumns, r.obfuscateBinaryColumn(column, includeSHA))
+				newColumns = append(newColumns, r.obfuscateBinaryColumn(column, includeSHA, hashKey))
 				continue
 			}
 			return nil, fmt.Errorf("column %v is not a string, binary or JSON column", r.record.ColumnName(i))
@@ -285,7 +305,7 @@ func (r *RecordUpdater) ObfuscateColumns(columnNames []string, includeSHA bool) 
 			return nil, fmt.Errorf("column %v is not a JSON column", r.record.ColumnName(i))
 		}
 
-		newColumns = append(newColumns, r.obfuscateJSONColumns(column, jcs, includeSHA))
+		newColumns = append(newColumns, r.obfuscateJSONColumns(column, jcs, includeSHA, hashKey))
 	}
 
 	r.record = array.NewRecordBatch(r.record.Schema(), newColumns, r.record.NumRows())
@@ -339,13 +359,13 @@ func (r *RecordUpdater) ObfuscateColumnsExcept(keepColumns []string, includeSHA 
 		case unmatched == spec.UnmatchedDrop:
 		case column.DataType().ID() == arrow.STRING:
 			newFields = append(newFields, fields[i])
-			newColumns = append(newColumns, r.obfuscateColumn(column, includeSHA))
+			newColumns = append(newColumns, r.obfuscateColumn(column, includeSHA, nil))
 		case isJSON:
 			newFields = append(newFields, fields[i])
-			newColumns = append(newColumns, r.obfuscateEntireJSONColumn(column, includeSHA))
+			newColumns = append(newColumns, r.obfuscateEntireJSONColumn(column, includeSHA, nil))
 		case column.DataType().ID() == arrow.BINARY:
 			newFields = append(newFields, fields[i])
-			newColumns = append(newColumns, r.obfuscateBinaryColumn(column, includeSHA))
+			newColumns = append(newColumns, r.obfuscateBinaryColumn(column, includeSHA, nil))
 		}
 	}
 
@@ -420,7 +440,7 @@ func (*RecordUpdater) redactJSONColumnExcept(column arrow.Array, patterns [][]st
 		s := column.ValueStr(i)
 		out, err := redactJSONExcept(s, patterns, includeSHA, unmatched)
 		if err != nil {
-			fallback, ok := entireJSONRedaction([]byte(s), includeSHA)
+			fallback, ok := entireJSONRedaction([]byte(s), includeSHA, nil)
 			if !ok {
 				bld.AppendNull()
 				continue
@@ -497,7 +517,7 @@ func deadNode(node any, includeSHA bool, unmatched string) (any, bool) {
 		return nil, false
 	case spec.UnmatchedCollapse:
 		raw, _ := json.Marshal(node)
-		return redactValue(raw, includeSHA), true
+		return redactValue(raw, includeSHA, nil), true
 	default:
 		return redactAllLeaves(node, includeSHA), true
 	}
@@ -519,7 +539,7 @@ func redactAllLeaves(node any, includeSHA bool) any {
 		return nil
 	default:
 		raw, _ := json.Marshal(node)
-		return redactValue(raw, includeSHA)
+		return redactValue(raw, includeSHA, nil)
 	}
 }
 
@@ -642,7 +662,7 @@ func (r *RecordUpdater) RenameColumn(oldName, newName string) (arrow.RecordBatch
 	return r.record, nil
 }
 
-func (r *RecordUpdater) ChangeCase(caseType string, columnNames []string) (arrow.RecordBatch, error) {
+func (r *RecordUpdater) ChangeCase(caseType string, columnNames []string, includeKeys bool) (arrow.RecordBatch, error) {
 	plainCols, jsonCols := r.splitJSONColumns(columnNames)
 
 	plainColIndex, err := r.colIndicesByNames(plainCols)
@@ -665,7 +685,7 @@ func (r *RecordUpdater) ChangeCase(caseType string, columnNames []string) (arrow
 				continue
 			}
 			if _, ok := column.DataType().(*types.JSONType); ok {
-				newColumns = append(newColumns, r.changeCaseEntireJSONColumn(column, caser))
+				newColumns = append(newColumns, r.changeCaseEntireJSONColumn(column, caser, includeKeys))
 				continue
 			}
 			return nil, fmt.Errorf("column %v is not a string or JSON column", r.record.ColumnName(i))
@@ -752,19 +772,19 @@ func (*RecordUpdater) buildCurrentTimestampColumn(t time.Time, numRows int) arro
 	return syncTimeBldr.NewArray()
 }
 
-func (*RecordUpdater) obfuscateColumn(column arrow.Array, includeSHA bool) arrow.Array {
+func (*RecordUpdater) obfuscateColumn(column arrow.Array, includeSHA bool, hashKey []byte) arrow.Array {
 	bld := array.NewStringBuilder(memory.DefaultAllocator)
 	for i := 0; i < column.Len(); i++ {
 		if !column.IsValid(i) {
 			bld.AppendNull()
 			continue
 		}
-		bld.AppendString(redactValue([]byte(column.ValueStr(i)), includeSHA))
+		bld.AppendString(redactValue([]byte(column.ValueStr(i)), includeSHA, hashKey))
 	}
 	return bld.NewStringArray()
 }
 
-func (*RecordUpdater) obfuscateJSONColumns(column arrow.Array, jcs []jsonColumn, includeSHA bool) arrow.Array {
+func (*RecordUpdater) obfuscateJSONColumns(column arrow.Array, jcs []jsonColumn, includeSHA bool, hashKey []byte) arrow.Array {
 	bld := types.NewJSONBuilder(memory.NewGoAllocator())
 	for i := 0; i < column.Len(); i++ {
 		if !column.IsValid(i) {
@@ -777,7 +797,12 @@ func (*RecordUpdater) obfuscateJSONColumns(column arrow.Array, jcs []jsonColumn,
 			val := gjson.Get(column.ValueStr(i), jc.columnPath)
 			// todo: Currently nested types will create a single SHA hash for all matched array elements. Consider changing this to hash for each element separately.
 			if val.Exists() {
-				if modified, err := sjson.Set(str, jc.columnPath, redactValue([]byte(val.Raw), includeSHA)); err == nil {
+				raw := []byte(val.Raw)
+				if len(hashKey) > 0 && val.Type == gjson.String {
+					// A keyed hash covers the string itself, not its JSON quotes, so it matches the same value in a plain column.
+					raw = []byte(val.Str)
+				}
+				if modified, err := sjson.Set(str, jc.columnPath, redactValue(raw, includeSHA, hashKey)); err == nil {
 					str = modified
 					continue
 				}
@@ -788,7 +813,7 @@ func (*RecordUpdater) obfuscateJSONColumns(column arrow.Array, jcs []jsonColumn,
 	return bld.NewJSONArray()
 }
 
-func (*RecordUpdater) obfuscateBinaryColumn(column arrow.Array, includeSHA bool) arrow.Array {
+func (*RecordUpdater) obfuscateBinaryColumn(column arrow.Array, includeSHA bool, hashKey []byte) arrow.Array {
 	bld := array.NewBinaryBuilder(memory.DefaultAllocator, &arrow.BinaryType{})
 	for i := 0; i < column.Len(); i++ {
 		if !column.IsValid(i) {
@@ -800,15 +825,15 @@ func (*RecordUpdater) obfuscateBinaryColumn(column arrow.Array, includeSHA bool)
 			bld.AppendNull()
 			continue
 		}
-		bld.Append([]byte(redactValue(bc.Value(i), includeSHA)))
+		bld.Append([]byte(redactValue(bc.Value(i), includeSHA, hashKey)))
 	}
 	return bld.NewBinaryArray()
 }
 
-func entireJSONRedaction(raw []byte, includeSHA bool) ([]byte, bool) {
+func entireJSONRedaction(raw []byte, includeSHA bool, hashKey []byte) ([]byte, bool) {
 	marker := redactedByCQMessageNoSHA
 	if includeSHA {
-		marker = fmt.Sprintf("%x", sha256.Sum256(raw))
+		marker = hashValue(raw, hashKey)
 	}
 	out, err := sjson.Set("{}", redactedByCQJSONName, marker)
 	if err != nil {
@@ -817,14 +842,14 @@ func entireJSONRedaction(raw []byte, includeSHA bool) ([]byte, bool) {
 	return []byte(out), true
 }
 
-func (*RecordUpdater) obfuscateEntireJSONColumn(column arrow.Array, includeSHA bool) arrow.Array {
+func (*RecordUpdater) obfuscateEntireJSONColumn(column arrow.Array, includeSHA bool, hashKey []byte) arrow.Array {
 	bld := types.NewJSONBuilder(memory.NewGoAllocator())
 	for i := 0; i < column.Len(); i++ {
 		if !column.IsValid(i) {
 			bld.AppendNull()
 			continue
 		}
-		if out, ok := entireJSONRedaction([]byte(column.ValueStr(i)), includeSHA); ok {
+		if out, ok := entireJSONRedaction([]byte(column.ValueStr(i)), includeSHA, hashKey); ok {
 			bld.AppendBytes(out)
 		} else {
 			bld.AppendNull()
@@ -903,8 +928,10 @@ func (*RecordUpdater) chanceCaseJSONColumns(column arrow.Array, jcs []jsonColumn
 	return bld.NewJSONArray()
 }
 
-func (*RecordUpdater) changeCaseEntireJSONColumn(column arrow.Array, caser func(string) string) arrow.Array {
+func (*RecordUpdater) changeCaseEntireJSONColumn(column arrow.Array, caser func(string) string, includeKeys bool) arrow.Array {
 	bld := types.NewJSONBuilder(memory.NewGoAllocator())
+	jc := newJSONCaser(caser, includeKeys)
+	var dst []byte
 	for i := 0; i < column.Len(); i++ {
 		if !column.IsValid(i) {
 			bld.AppendNull()
@@ -912,7 +939,77 @@ func (*RecordUpdater) changeCaseEntireJSONColumn(column arrow.Array, caser func(
 		}
 
 		str := column.ValueStr(i)
-		bld.AppendBytes([]byte(caser(str)))
+		if !gjson.Valid(str) {
+			bld.AppendBytes([]byte(str))
+			continue
+		}
+		dst = jc.append(dst[:0], gjson.Parse(str))
+		bld.AppendBytes(dst)
 	}
 	return bld.NewJSONArray()
+}
+
+// jsonCaser re-encodes JSON in order, casing string values (and keys if includeKeys) and copying everything else raw.
+// Strings the caser leaves unchanged are copied raw too, so their original escapes are kept.
+type jsonCaser struct {
+	caser       func(string) string
+	includeKeys bool
+	buf         bytes.Buffer
+	enc         *json.Encoder
+}
+
+func newJSONCaser(caser func(string) string, includeKeys bool) *jsonCaser {
+	jc := &jsonCaser{caser: caser, includeKeys: includeKeys}
+	jc.enc = json.NewEncoder(&jc.buf)
+	jc.enc.SetEscapeHTML(false)
+	return jc
+}
+
+func (jc *jsonCaser) append(dst []byte, v gjson.Result) []byte {
+	switch {
+	case v.IsObject():
+		dst = append(dst, '{')
+		first := true
+		v.ForEach(func(k, val gjson.Result) bool {
+			if !first {
+				dst = append(dst, ',')
+			}
+			first = false
+			if jc.includeKeys {
+				dst = jc.appendString(dst, k)
+			} else {
+				dst = append(dst, k.Raw...)
+			}
+			dst = append(dst, ':')
+			dst = jc.append(dst, val)
+			return true
+		})
+		return append(dst, '}')
+	case v.IsArray():
+		dst = append(dst, '[')
+		first := true
+		v.ForEach(func(_, val gjson.Result) bool {
+			if !first {
+				dst = append(dst, ',')
+			}
+			first = false
+			dst = jc.append(dst, val)
+			return true
+		})
+		return append(dst, ']')
+	case v.Type == gjson.String:
+		return jc.appendString(dst, v)
+	default:
+		return append(dst, v.Raw...)
+	}
+}
+
+func (jc *jsonCaser) appendString(dst []byte, v gjson.Result) []byte {
+	cased := jc.caser(v.Str)
+	if cased == v.Str {
+		return append(dst, v.Raw...)
+	}
+	jc.buf.Reset()
+	_ = jc.enc.Encode(cased)
+	return append(dst, bytes.TrimRight(jc.buf.Bytes(), "\n")...)
 }

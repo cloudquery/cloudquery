@@ -83,7 +83,7 @@ func TestObfuscateColumns(t *testing.T) {
 	record := createTestRecord()
 	updater := New(record)
 
-	updatedRecord, err := updater.ObfuscateColumns([]string{"col1", "col3.foo.bar.0", "col3.foo.bar.1"}, true)
+	updatedRecord, err := updater.ObfuscateColumns([]string{"col1", "col3.foo.bar.0", "col3.foo.bar.1"}, true, nil)
 	require.NoError(t, err)
 
 	require.Equal(t, int64(3), updatedRecord.NumCols())
@@ -386,7 +386,7 @@ func TestChangeCaseStringTransformations(t *testing.T) {
 	record := createTestRecord()
 	updater := New(record)
 
-	updatedRecord, err := updater.ChangeCase(spec.KindUppercase, []string{"col1", "col2"})
+	updatedRecord, err := updater.ChangeCase(spec.KindUppercase, []string{"col1", "col2"}, false)
 	require.NoError(t, err)
 
 	require.Equal(t, int64(3), updatedRecord.NumCols())
@@ -399,7 +399,7 @@ func TestChangeCaseStringTransformations(t *testing.T) {
 	require.Equal(t, "VAL3", updatedRecord.Column(1).(*array.String).Value(0))
 	require.Equal(t, "VAL4", updatedRecord.Column(1).(*array.String).Value(1))
 
-	updatedRecord, err = updater.ChangeCase(spec.KindLowercase, []string{"col1", "col2"})
+	updatedRecord, err = updater.ChangeCase(spec.KindLowercase, []string{"col1", "col2"}, false)
 	require.NoError(t, err)
 	require.Equal(t, int64(3), updatedRecord.NumCols())
 	require.Equal(t, int64(2), updatedRecord.NumRows())
@@ -416,7 +416,7 @@ func TestChangeCaseJsonPath(t *testing.T) {
 	record := createTestRecord()
 	updater := New(record)
 
-	updatedRecord, err := updater.ChangeCase(spec.KindUppercase, []string{"col3.foo.bar.0", "col3.foo.bar.1", "col3.hello"})
+	updatedRecord, err := updater.ChangeCase(spec.KindUppercase, []string{"col3.foo.bar.0", "col3.foo.bar.1", "col3.hello"}, false)
 	require.NoError(t, err)
 
 	require.Equal(t, int64(3), updatedRecord.NumCols())
@@ -431,7 +431,7 @@ func TestChangeCaseJsonPath(t *testing.T) {
 	require.Equal(t, "val3", updatedRecord.Column(1).(*array.String).Value(0))
 	require.Equal(t, "val4", updatedRecord.Column(1).(*array.String).Value(1))
 
-	updatedRecord, err = updater.ChangeCase(spec.KindLowercase, []string{"col3.foo.bar.0", "col3.foo.bar.1", "col3.hello"})
+	updatedRecord, err = updater.ChangeCase(spec.KindLowercase, []string{"col3.foo.bar.0", "col3.foo.bar.1", "col3.hello"}, false)
 	require.NoError(t, err)
 	require.Equal(t, int64(3), updatedRecord.NumCols())
 	require.Equal(t, int64(2), updatedRecord.NumRows())
@@ -449,21 +449,21 @@ func TestChangeCaseJsonPath(t *testing.T) {
 func TestChangeCaseEntireJson(t *testing.T) {
 	record := createTestRecord()
 	updater := New(record)
-	updatedRecord, err := updater.ChangeCase(spec.KindUppercase, []string{"col3"})
+	updatedRecord, err := updater.ChangeCase(spec.KindUppercase, []string{"col3"}, false)
 	require.NoError(t, err)
 	require.Equal(t, int64(3), updatedRecord.NumCols())
 	require.Equal(t, int64(2), updatedRecord.NumRows())
 	requireAllColsLenMatchRecordsLen(t, updatedRecord)
 	require.Equal(t, "col1", updatedRecord.ColumnName(0))
 	require.Equal(t, "col2", updatedRecord.ColumnName(1))
-	assert.Equal(t, `{"FOO":{"BAR":["A","B","C"]},"HELLO":"WORLD"}`, updatedRecord.Column(2).ValueStr(0))
-	assert.Equal(t, `{"FOO":{"BAR":["D","E","F"]}}`, updatedRecord.Column(2).ValueStr(1))
+	assert.Equal(t, `{"foo":{"bar":["A","B","C"]},"hello":"WORLD"}`, updatedRecord.Column(2).ValueStr(0))
+	assert.Equal(t, `{"foo":{"bar":["D","E","F"]}}`, updatedRecord.Column(2).ValueStr(1))
 	require.Equal(t, "val1", updatedRecord.Column(0).(*array.String).Value(0))
 	require.Equal(t, "val2", updatedRecord.Column(0).(*array.String).Value(1))
 	require.Equal(t, "val3", updatedRecord.Column(1).(*array.String).Value(0))
 	require.Equal(t, "val4", updatedRecord.Column(1).(*array.String).Value(1))
 
-	updatedRecord, err = updater.ChangeCase(spec.KindLowercase, []string{"col3"})
+	updatedRecord, err = updater.ChangeCase(spec.KindLowercase, []string{"col3"}, false)
 	require.NoError(t, err)
 	require.Equal(t, int64(3), updatedRecord.NumCols())
 	require.Equal(t, int64(2), updatedRecord.NumRows())
@@ -476,6 +476,81 @@ func TestChangeCaseEntireJson(t *testing.T) {
 	require.Equal(t, "val2", updatedRecord.Column(0).(*array.String).Value(1))
 	require.Equal(t, "val3", updatedRecord.Column(1).(*array.String).Value(0))
 	require.Equal(t, "val4", updatedRecord.Column(1).(*array.String).Value(1))
+}
+
+func createJSONColumnRecord(rows []*string) arrow.RecordBatch {
+	md := arrow.NewMetadata([]string{schema.MetadataTableName}, []string{"testTable"})
+	bld := array.NewRecordBuilder(memory.DefaultAllocator, arrow.NewSchema(
+		[]arrow.Field{{Name: "col1", Type: types.NewJSONType(), Nullable: true}},
+		&md,
+	))
+	defer bld.Release()
+	jb := bld.Field(0).(*types.JSONBuilder)
+	for _, row := range rows {
+		if row == nil {
+			jb.AppendNull()
+			continue
+		}
+		jb.AppendBytes([]byte(*row))
+	}
+	return bld.NewRecordBatch()
+}
+
+func strPtr(s string) *string { return &s }
+
+func TestRemoveColumnsJSONPathKeepsNullCells(t *testing.T) {
+	record := createJSONColumnRecord([]*string{strPtr(`{"hello":"world","keep":1}`), nil})
+	updatedRecord, err := New(record).RemoveColumns([]string{"col1.hello"})
+	require.NoError(t, err)
+	require.Equal(t, int64(2), updatedRecord.NumRows())
+	requireAllColsLenMatchRecordsLen(t, updatedRecord)
+	assert.Equal(t, `{"keep":1}`, updatedRecord.Column(0).ValueStr(0))
+	assert.True(t, updatedRecord.Column(0).IsNull(1))
+}
+
+func TestChangeCaseEntireJSONKeepsKeysAndLiterals(t *testing.T) {
+	record := createJSONColumnRecord([]*string{
+		strPtr(`{"Key":"a\nb\u00e9","t":true,"f":false,"n":null,"num":1.50,"big":12345678901234567890,"arr":[{"x":"y"},["z",1,null]],"html":"<a&b>"}`),
+		nil,
+		strPtr(`"abc"`),
+		strPtr(`true`),
+		strPtr(`null`),
+		strPtr(`not json`),
+	})
+	updatedRecord, err := New(record).ChangeCase(spec.KindUppercase, []string{"col1"}, false)
+	require.NoError(t, err)
+	require.Equal(t, int64(6), updatedRecord.NumRows())
+	requireAllColsLenMatchRecordsLen(t, updatedRecord)
+	col := updatedRecord.Column(0)
+	assert.Equal(t, `{"Key":"A\nBÉ","t":true,"f":false,"n":null,"num":1.50,"big":12345678901234567890,"arr":[{"x":"Y"},["Z",1,null]],"html":"<A&B>"}`, col.ValueStr(0))
+	assert.True(t, col.IsNull(1))
+	assert.Equal(t, `"ABC"`, col.ValueStr(2))
+	assert.Equal(t, `true`, col.ValueStr(3))
+	assert.Equal(t, `null`, col.ValueStr(4))
+	assert.Equal(t, `not json`, col.ValueStr(5))
+	for _, i := range []int{0, 2, 3, 4} {
+		assert.True(t, gjson.Valid(col.ValueStr(i)), "row %d is not valid JSON: %s", i, col.ValueStr(i))
+	}
+}
+
+func TestChangeCaseEntireJSONIncludeKeys(t *testing.T) {
+	input := `{"Foo":{"bar":[true,"x"]},"Ünï":"v"}`
+
+	updatedRecord, err := New(createJSONColumnRecord([]*string{strPtr(input)})).ChangeCase(spec.KindUppercase, []string{"col1"}, true)
+	require.NoError(t, err)
+	assert.Equal(t, `{"FOO":{"BAR":[true,"X"]},"ÜNÏ":"V"}`, updatedRecord.Column(0).ValueStr(0))
+
+	updatedRecord, err = New(createJSONColumnRecord([]*string{strPtr(input)})).ChangeCase(spec.KindLowercase, []string{"col1"}, true)
+	require.NoError(t, err)
+	assert.Equal(t, `{"foo":{"bar":[true,"x"]},"ünï":"v"}`, updatedRecord.Column(0).ValueStr(0))
+}
+
+func TestChangeCaseEntireJSONKeepsEscapesOfUnchangedStrings(t *testing.T) {
+	input := `{"K\u00e9y":"\u00e9t\u00e9","Mixed":"Caf\u00e9"}`
+
+	updatedRecord, err := New(createJSONColumnRecord([]*string{strPtr(input)})).ChangeCase(spec.KindLowercase, []string{"col1"}, true)
+	require.NoError(t, err)
+	assert.Equal(t, `{"kéy":"\u00e9t\u00e9","mixed":"café"}`, updatedRecord.Column(0).ValueStr(0))
 }
 
 func TestObfuscateNestedColumnsWithGjsonSyntax(t *testing.T) {
@@ -500,7 +575,7 @@ func TestObfuscateNestedColumnsWithGjsonSyntax(t *testing.T) {
 	updater := New(record)
 
 	// Test obfuscation using gjson syntax with # for array elements
-	updatedRecord, err := updater.ObfuscateColumns([]string{"col3.top_foo.#.foo"}, true)
+	updatedRecord, err := updater.ObfuscateColumns([]string{"col3.top_foo.#.foo"}, true, nil)
 	require.NoError(t, err)
 
 	require.Equal(t, int64(3), updatedRecord.NumCols())
@@ -544,7 +619,7 @@ func TestObfuscateDeeplyNestedColumnsWithGjsonSyntax(t *testing.T) {
 	updater := New(record)
 
 	// Test obfuscation using gjson syntax with multiple # for nested arrays
-	updatedRecord, err := updater.ObfuscateColumns([]string{"col3.object1.object2.#.nested_object1.nested_object2.#.nested2_object1"}, true)
+	updatedRecord, err := updater.ObfuscateColumns([]string{"col3.object1.object2.#.nested_object1.nested_object2.#.nested2_object1"}, true, nil)
 	require.NoError(t, err)
 
 	require.Equal(t, int64(3), updatedRecord.NumCols())
@@ -796,8 +871,8 @@ func TestObfuscateColumnsExcept_TopLevelKeepRedact(t *testing.T) {
 
 	require.Equal(t, "val1", updatedRecord.Column(0).(*array.String).Value(0))
 	require.Equal(t, "val2", updatedRecord.Column(0).(*array.String).Value(1))
-	require.Equal(t, redactValue([]byte("val3"), true), updatedRecord.Column(1).(*array.String).Value(0))
-	require.Equal(t, redactValue([]byte("val4"), true), updatedRecord.Column(1).(*array.String).Value(1))
+	require.Equal(t, redactValue([]byte("val3"), true, nil), updatedRecord.Column(1).(*array.String).Value(0))
+	require.Equal(t, redactValue([]byte("val4"), true, nil), updatedRecord.Column(1).(*array.String).Value(1))
 	require.Equal(t,
 		fmt.Sprintf(`{"%s":"81f2a9ddc7ae49a6b585358c6ff54bbd26613c4a46a988b614e42bc5729eda36"}`, redactedByCQJSONName),
 		updatedRecord.Column(2).ValueStr(0))
@@ -862,7 +937,7 @@ func TestObfuscateColumnsExcept_CQColumnsPassthrough(t *testing.T) {
 	require.Equal(t, "id1", updatedRecord.Column(0).(*array.String).Value(0), "_cq_id must pass through")
 	require.Equal(t, "t1", updatedRecord.Column(1).(*array.String).Value(0), "_cq_sync_time must pass through")
 	require.Equal(t, "n1", updatedRecord.Column(2).(*array.String).Value(0), "allowlisted column must be kept")
-	require.Equal(t, redactValue([]byte("s1"), true), updatedRecord.Column(3).(*array.String).Value(0), "non-allowlisted column must be redacted")
+	require.Equal(t, redactValue([]byte("s1"), true, nil), updatedRecord.Column(3).(*array.String).Value(0), "non-allowlisted column must be redacted")
 }
 
 func TestObfuscateColumnsExcept_IncludeSHAFalse(t *testing.T) {
@@ -1001,9 +1076,48 @@ func TestObfuscateColumns_IncludeSHAFalse(t *testing.T) {
 	record := createTestRecord()
 	updater := New(record)
 
-	updatedRecord, err := updater.ObfuscateColumns([]string{"col1"}, false)
+	updatedRecord, err := updater.ObfuscateColumns([]string{"col1"}, false, nil)
 	require.NoError(t, err)
 
 	require.Equal(t, redactedByCQMessageNoSHA, updatedRecord.Column(0).(*array.String).Value(0))
 	require.Equal(t, redactedByCQMessageNoSHA, updatedRecord.Column(0).(*array.String).Value(1))
+}
+
+func TestObfuscateColumns_HashKey(t *testing.T) {
+	keyA := []byte("0123456789abcdef0123456789abcdef")
+	keyB := []byte("fedcba9876543210fedcba9876543210")
+	columns := []string{"col1", "col3.foo.bar.0"}
+
+	withA, err := New(createTestRecord()).ObfuscateColumns(columns, true, keyA)
+	require.NoError(t, err)
+	againA, err := New(createTestRecord()).ObfuscateColumns(columns, true, keyA)
+	require.NoError(t, err)
+	withB, err := New(createTestRecord()).ObfuscateColumns(columns, true, keyB)
+	require.NoError(t, err)
+	plain, err := New(createTestRecord()).ObfuscateColumns(columns, true, nil)
+	require.NoError(t, err)
+
+	// HMAC-SHA256("0123456789abcdef0123456789abcdef", "val1"), so other code can compute the same value.
+	require.Equal(t,
+		redactedByCQMessage+" d2f15c80b63b561f50a25f7ad164727b9b072ec64735550f709af4205e433647",
+		withA.Column(0).ValueStr(0))
+
+	for _, col := range []int{0, 2} {
+		for row := 0; row < 2; row++ {
+			a := withA.Column(col).ValueStr(row)
+			assert.Equal(t, a, againA.Column(col).ValueStr(row), "same input and key must give the same hash")
+			assert.NotEqual(t, a, withB.Column(col).ValueStr(row), "another key must give another hash")
+			assert.NotEqual(t, a, plain.Column(col).ValueStr(row), "a plain SHA-256 must never match")
+		}
+	}
+	assert.NotEqual(t, withA.Column(0).ValueStr(0), withA.Column(0).ValueStr(1), "distinct values must stay distinct")
+}
+
+func TestObfuscateColumns_HashKeyJSONStringMatchesPlainColumn(t *testing.T) {
+	key := []byte("0123456789abcdef0123456789abcdef")
+	updated, err := New(createTestRecord()).ObfuscateColumns([]string{"col3.foo.bar.0"}, true, key)
+	require.NoError(t, err)
+
+	// col3.foo.bar.0 is the JSON string "a": the keyed hash covers a, not "a".
+	assert.Equal(t, redactValue([]byte("a"), true, key), gjson.Get(updated.Column(2).ValueStr(0), "foo.bar.0").String())
 }

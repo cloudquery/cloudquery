@@ -8,8 +8,8 @@
 plugins {
     // Apply the application plugin to add support for building a CLI application in Java.
     id 'application'
-    id "io.freefair.lombok" version "9.7.0"
-    id "com.diffplug.spotless" version "8.10.2"
+    id "io.freefair.lombok" version "9.8.2"
+    id "com.diffplug.spotless" version "8.12.0"
 }
 
 repositories {
@@ -31,10 +31,10 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 
     // This dependency is used by the application.
-    implementation 'com.fasterxml.jackson.core:jackson-core:2.22.3'
-    implementation 'com.fasterxml.jackson.core:jackson-annotations:2.22'
-    implementation 'com.fasterxml.jackson.core:jackson-databind:2.22.3'
-    implementation 'com.google.guava:guava:33.7.1-jre'
+    implementation 'com.fasterxml.jackson.core:jackson-core:2.23.0'
+    implementation 'com.fasterxml.jackson.core:jackson-annotations:2.23'
+    implementation 'com.fasterxml.jackson.core:jackson-databind:2.23.0'
+    implementation 'com.google.guava:guava:33.8.0-jre'
     implementation 'com.konghq:unirest-java:3.14.5'
 
     // gRPC
@@ -46,8 +46,8 @@ dependencies {
     implementation 'org.apache.logging.log4j:log4j-api:2.26.1'
     implementation 'org.apache.logging.log4j:log4j-core:2.26.1'
 
-    implementation 'io.cloudquery:plugin-pb-java:0.0.45'
-    implementation 'io.cloudquery:plugin-sdk-java:0.0.50'
+    implementation 'io.cloudquery:plugin-pb-java:0.0.46'
+    implementation 'io.cloudquery:plugin-sdk-java:0.0.51'
 }
 
 // Apply a specific Java toolchain to ease working on different environments.

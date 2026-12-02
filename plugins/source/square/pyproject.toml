@@ -5,7 +5,7 @@ requires-python = ">=3.11"
 dependencies = [
     "cloudquery-plugin-sdk>=0.1.57",
     "pyarrow>=15.0.2",
-    "squareup==46.0.0.20260916",
+    "squareup==46.1.0.20261118",
 ]
 
 [dependency-groups]

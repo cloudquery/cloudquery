@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"io"
@@ -78,16 +80,56 @@ func newCmdLogin() *cobra.Command {
 
 const successClosePath = "/success-close"
 
-func callbackHandler(accountsURL string, onToken func(string)) http.HandlerFunc {
+var trustedTenantDomains = []string{"cloudquery.io", "mycloudquery.com"}
+
+func newCallbackListener() (net.Listener, error) {
+	return net.Listen("tcp", "127.0.0.1:0")
+}
+
+func newLoginCallback(accountsURL, host string, listenerAddr net.Addr, onToken func(string)) (handler http.Handler, loginURL string) {
+	state := rand.Text()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/callback", callbackHandler(accountsURL, tenantHostFromFlag(host), state, onToken))
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, "OK")
+	})
+
+	returnTo := callbackURL(listenerAddr, state)
+	if host != "" {
+		return mux, tenantLoginURL(host, returnTo)
+	}
+	return mux, cloudLoginURL(accountsURL, returnTo)
+}
+
+func callbackURL(listenerAddr net.Addr, state string) string {
+	return "http://" + listenerAddr.String() + "/callback?state=" + neturl.QueryEscape(state)
+}
+
+func cloudLoginURL(accountsURL, callbackURL string) string {
+	return accountsURL + "?returnTo=" + neturl.QueryEscape(callbackURL)
+}
+
+func callbackHandler(accountsURL, tenantHost, state string, onToken func(string)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
+		if subtle.ConstantTimeCompare([]byte(query.Get("state")), []byte(state)) != 1 {
+			fmt.Fprintln(os.Stderr, "warning: rejected a login callback with a missing or wrong state value, still waiting for the browser login to finish")
+			http.Error(w, "invalid login state", http.StatusForbidden)
+			return
+		}
 		token := query.Get("token")
+		if token == "" {
+			fmt.Fprintln(os.Stderr, "warning: rejected a login callback with an empty token, still waiting for the browser login to finish")
+			http.Error(w, "missing login token", http.StatusBadRequest)
+			return
+		}
 		onToken(token)
 
 		if platform.IsPlatformToken(token) {
 			origin := query.Get("origin")
-			if target := tenantSuccessURL(origin); target != "" {
-				http.Redirect(w, r, target, http.StatusSeeOther)
+			if isValidRedirect(origin, tenantHost) {
+				http.Redirect(w, r, tenantSuccessURL(origin), http.StatusSeeOther)
 				return
 			}
 			if origin != "" {
@@ -102,16 +144,49 @@ func callbackHandler(accountsURL string, onToken func(string)) http.HandlerFunc 
 	}
 }
 
-func tenantSuccessURL(origin string) string {
+func isValidRedirect(origin, tenantHost string) bool {
 	u, err := neturl.Parse(origin)
 	if err != nil || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
-		return ""
+		return false
 	}
-	if u.Scheme != "https" && !(u.Scheme == "http" && isLoopbackHost(u.Hostname())) {
-		return ""
-	}
+	isLocal := u.Scheme == "http" && isLoopbackHost(u.Hostname())
+	isTrustedTenant := u.Scheme == "https" && isTrustedTenantHost(u.Host, tenantHost)
+	return isLocal || isTrustedTenant
+}
 
-	return u.String() + successClosePath
+func tenantSuccessURL(origin string) string {
+	u, err := neturl.Parse(origin)
+	if err != nil {
+		return ""
+	}
+	return (&neturl.URL{Scheme: u.Scheme, Host: u.Host, Path: successClosePath}).String()
+}
+
+func isTrustedTenantHost(host, tenantHost string) bool {
+	host = strings.ToLower(host)
+	if tenantHost != "" && host == strings.ToLower(tenantHost) {
+		return true
+	}
+	for _, domain := range trustedTenantDomains {
+		if strings.HasSuffix(host, "."+domain) {
+			return true
+		}
+	}
+	return false
+}
+
+func tenantHostFromFlag(host string) string {
+	if host == "" {
+		return ""
+	}
+	if !strings.Contains(host, "://") {
+		host = "https://" + host
+	}
+	u, err := neturl.Parse(host)
+	if err != nil {
+		return ""
+	}
+	return u.Host
 }
 
 func isLoopbackHost(host string) bool {
@@ -145,26 +220,22 @@ func waitForServer(ctx context.Context, url string) error {
 func runLogin(ctx context.Context, cmd *cobra.Command) (err error) {
 	accountsURL := env.GetEnvOrDefault("CLOUDQUERY_ACCOUNTS_URL", defaultAccountsURL)
 
-	mux := http.NewServeMux()
 	refreshToken := ""
 	gotToken := make(chan struct{})
 	var once gosync.Once
-	mux.HandleFunc("/callback", callbackHandler(accountsURL, func(token string) {
+	host, _ := cmd.Flags().GetString("host")
+	listener, err := newCallbackListener()
+	if err != nil {
+		return fmt.Errorf("failed to listen: %w", err)
+	}
+	handler, url := newLoginCallback(accountsURL, host, listener.Addr(), func(token string) {
 		once.Do(func() {
 			refreshToken = token
 			close(gotToken)
 		})
-	}))
-	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		fmt.Fprint(w, "OK")
 	})
-	listener, err := net.Listen("tcp", ":0")
-	if err != nil {
-		return fmt.Errorf("failed to listen: %w", err)
-	}
 	server := http.Server{
-		Handler: mux,
+		Handler: handler,
 		Addr:    listener.Addr().String(),
 	}
 
@@ -176,15 +247,10 @@ func runLogin(ctx context.Context, cmd *cobra.Command) (err error) {
 			}
 		}
 	}()
-	localServerURL := "http://localhost:" + strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
-	if err := waitForServer(ctx, localServerURL+"/health"); err != nil {
+	if err := waitForServer(ctx, "http://"+listener.Addr().String()+"/health"); err != nil {
 		return err
 	}
 
-	url := accountsURL + "?returnTo=" + localServerURL + "/callback"
-	if host, _ := cmd.Flags().GetString("host"); host != "" {
-		url = tenantLoginURL(host, localServerURL+"/callback")
-	}
 	if err := browser.OpenURL(url); err != nil {
 		fmt.Printf("Failed to open browser. Please open %s manually and paste the token below:\n", url)
 
@@ -224,15 +290,7 @@ func runLogin(ctx context.Context, cmd *cobra.Command) (err error) {
 	fmt.Println("Authenticating...")
 
 	if platform.IsPlatformToken(refreshToken) {
-		tokenTeam, err := platformLoginTeam(cmd, refreshToken)
-		if err != nil {
-			return err
-		}
-		if err := platform.SavePlatformToken(refreshToken); err != nil {
-			return fmt.Errorf("failed to save platform token: %w", err)
-		}
-		_ = auth.RemoveRefreshToken()
-		if err := setTeamOnPlatformLogin(cmd, tokenTeam); err != nil {
+		if err := savePlatformLogin(cmd, refreshToken, host); err != nil {
 			return err
 		}
 	} else {
@@ -283,6 +341,41 @@ func tenantLoginURL(host, callbackURL string) string {
 		tenantURL = "https://" + tenantURL
 	}
 	return tenantURL + "/auth/login?cliReturnTo=" + neturl.QueryEscape(callbackURL)
+}
+
+func savePlatformLogin(cmd *cobra.Command, token, host string) error {
+	if err := checkPlatformTokenAPIHost(token, host); err != nil {
+		return err
+	}
+	tokenTeam, err := platformLoginTeam(cmd, token)
+	if err != nil {
+		return err
+	}
+	if err := platform.SavePlatformToken(token); err != nil {
+		return fmt.Errorf("failed to save platform token: %w", err)
+	}
+	_ = auth.RemoveRefreshToken()
+	return setTeamOnPlatformLogin(cmd, tokenTeam)
+}
+
+func checkPlatformTokenAPIHost(token, flagHost string) error {
+	apiURL := platform.APIURLFromToken(token)
+	u, err := neturl.Parse(apiURL)
+	if err != nil || u.Hostname() == "" {
+		return fmt.Errorf("refusing to save the platform token: its API URL %q is not a valid URL", apiURL)
+	}
+	if !isAllowedPlatformAPIURL(u, tenantHostFromFlag(flagHost)) {
+		return fmt.Errorf("refusing to save the platform token: its API host %q is not the --host tenant host, a CloudQuery domain or loopback, or it does not use https", u.Host)
+	}
+	return nil
+}
+
+func isAllowedPlatformAPIURL(u *neturl.URL, tenantHost string) bool {
+	if isLoopbackHost(u.Hostname()) {
+		return u.Scheme == "http" || u.Scheme == "https"
+	}
+	tenantHostname := (&neturl.URL{Host: tenantHost}).Hostname()
+	return u.Scheme == "https" && isTrustedTenantHost(u.Hostname(), tenantHostname)
 }
 
 func platformLoginTeam(cmd *cobra.Command, token string) (string, error) {

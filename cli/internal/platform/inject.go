@@ -67,6 +67,11 @@ var defaultPlugin = pluginCoordinates{
 	Version:  "v1.0.1",
 }
 
+func isStrictPluginVersion(version string) bool {
+	parsed, err := semver.NewVersion(version)
+	return err == nil && "v"+parsed.String() == version
+}
+
 func pluginCoords() pluginCoordinates {
 	p := defaultPlugin
 	if v := os.Getenv(envPluginRegistry); v != "" {
@@ -124,7 +129,7 @@ func DetectTenantForInit(ctx context.Context, logger zerolog.Logger, cloudToken,
 	// A directly supplied cqpd_ token already identifies the tenant and carries its
 	// URL; pins + the recommended source config are fetched with that same token.
 	if t := platformToken(); t != "" {
-		u := apiURLFromToken(t)
+		u := APIURLFromToken(t)
 		if u == "" {
 			return &TenantInit{}, nil // tenant present, but no url to reach endpoints
 		}
@@ -235,10 +240,10 @@ func resolveCloudTenant(ctx context.Context, logger zerolog.Logger, cloudToken, 
 	return cl, tenant, true
 }
 
-// apiURLFromToken reads the api_url (`u`) claim from a cqpd_ token's payload
+// APIURLFromToken reads the api_url (`u`) claim from a cqpd_ token's payload
 // without verifying the signature. Returns "" for a malformed token or one that
 // carries no url. Mirrors the destination plugin's decoder (separate repos).
-func apiURLFromToken(token string) string {
+func APIURLFromToken(token string) string {
 	apiURL, _ := decodeCQPDClaims(token)
 	return apiURL
 }
@@ -300,7 +305,7 @@ func PropagatePluginCredential(token string) {
 // without a session mint (which is where the non-headless flow gets it).
 // Best-effort: "" on any failure, so the caller falls back to the CLI default.
 func recommendedVersionFromWhoami(ctx context.Context, logger zerolog.Logger, cqpdToken string) string {
-	apiURL := apiURLFromToken(cqpdToken)
+	apiURL := APIURLFromToken(cqpdToken)
 	if apiURL == "" {
 		logger.Debug().Msg("platform destination: token carries no api_url; skipping whoami version lookup, using default")
 		return ""
@@ -366,7 +371,7 @@ func resolvePlatformSession(ctx context.Context, logger zerolog.Logger, cloudTok
 		return "", "", false, false
 	}
 	if t := platformToken(); t != "" {
-		u := apiURLFromToken(t)
+		u := APIURLFromToken(t)
 		if u == "" {
 			logger.Debug().Msg("platform: direct token carries no api_url; cannot reach external-syncs endpoints")
 			return "", "", false, false
@@ -751,7 +756,11 @@ func injectPlatformDestination(logger zerolog.Logger, destinations []*specs.Dest
 	// pluginCoords() already applied the env override (or the default), so only
 	// let the platform's pin win when the env override isn't set.
 	if os.Getenv(envPluginVersion) == "" && recommendedVersion != "" {
-		plugin.Version = recommendedVersion
+		if isStrictPluginVersion(recommendedVersion) {
+			plugin.Version = recommendedVersion
+		} else {
+			logger.Warn().Str("plugin_version", recommendedVersion).Msg("platform destination: ignoring recommended plugin version that is not a valid semantic version; using default")
+		}
 	}
 	parsedRegistry, err := specs.RegistryFromString(plugin.Registry)
 	if err != nil {

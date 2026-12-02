@@ -56,6 +56,19 @@ spec:
         tables: ["example"]
         columns: ["tags.hello", "tags.foo.bar.1", "tags.kubectl\\.kubernetes\\.io\\/last-applied-configuration"]
 ```
+
+`uppercase` and `lowercase` change only string values inside a JSON column: object keys, numbers, booleans and `null` are left as they are. Valid JSON stays valid; invalid JSON is left as is. To also change object keys when a whole JSON column is listed, set `include_keys: true` on the transformation:
+```yaml copy
+      - kind: lowercase
+        tables: ["example"]
+        columns: ["tags"]
+        include_keys: true
+```
+
+`include_keys` applies only to whole JSON columns, not to JSON paths. Changing the case of keys can make two keys identical: `{"a":1,"A":2}` becomes `{"A":1,"A":2}`, and destinations that store JSON as `jsonb` keep only the last one.
+
+Upgrade note: before this version, `uppercase` and `lowercase` also changed object keys in whole JSON columns. Keys now keep their case by default. Set `include_keys: true` to keep the old output.
+
 To obfuscate nested JSON arrays like: column `example_column` with value: `{"top_foo":[{"foo": "baz0"},{"foo": "baz1"},{"foo": "baz2"}]}` you can use the following syntax:
 
 ```yaml copy
@@ -134,6 +147,19 @@ By default all obfuscation transformations append the SHA-256 hash of the redact
 ```
 
 Because `include_sha: false` makes every redacted value identical, avoid it on a column that is (or is part of) a primary key — `obfuscate_columns_except` will refuse to run rather than silently collapse rows (see the primary-keys note above).
+
+### Keyed hash
+
+A plain SHA-256 can be reversed by anyone who can guess the values: hash a list of emails and compare. To prevent that, set `hash_key` on an `obfuscate_columns` transformation. The hash then becomes an HMAC-SHA256 under that key, in the same `Redacted by CloudQuery | <hash>` format. Without the key, nobody can tell which stored value matches a guess. With it, you can compute the same HMAC over a known value and join on it.
+
+```yaml copy
+      - kind: obfuscate_columns
+        tables: ["users"]
+        columns: ["email"]
+        hash_key: "${OBFUSCATE_HASH_KEY}"
+```
+
+For a string inside a JSON column, the HMAC covers the string without its JSON quotes, so a value gives the same hash in a plain column and in a JSON field. A `#.` path that selects an array is hashed over the array's JSON text. `hash_key` must be at least 32 bytes long. Treat it as a secret: read it from an environment variable as above rather than writing it into the spec. It applies only to `obfuscate_columns` and can't be combined with `include_sha: false`. Changing the key changes every hash, so rows synced before and after the change won't match.
 
 Note: transformations are applied sequentially. If you rename tables, the table matcher configuration of subsequent transformations will need to be updated to the new names.
 Note: escape syntax is [SJSON sytax](https://github.com/tidwall/sjson?tab=readme-ov-file#path-syntax).

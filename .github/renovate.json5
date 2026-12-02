@@ -11,11 +11,22 @@
         ".github/workflows/.*\\.ya?ml$"
       ],
       matchStrings: [
-        'image:\\s*ghcr\\.io/gythialy/golang-cross:(?<currentValue>\\d+\\.\\d+\\.\\d+)'
+        'image:\\s*ghcr\\.io/gythialy/golang-cross:(?<currentValue>\\d+\\.\\d+\\.\\d+)(@(?<currentDigest>sha256:[a-f0-9]{64}))?'
       ],
       depNameTemplate: "ghcr.io/gythialy/golang-cross",
       datasourceTemplate: "docker",
       versioningTemplate: "semver"
+    },
+    {
+      customType: "regex",
+      fileMatch: [
+        "(^|/)Dockerfile$"
+      ],
+      matchStrings: [
+        'npm install --global corepack@(?<currentValue>\\d+\\.\\d+\\.\\d+)'
+      ],
+      depNameTemplate: "corepack",
+      datasourceTemplate: "npm"
     }
   ],
   packageRules: [
@@ -86,6 +97,7 @@
       matchDatasources: ["golang-version"],
       rangeStrategy: "bump",
       addLabels: ["no automerge"],
+      automerge: false,
       schedule: ["before 3am on Saturday"],
     },
     {
@@ -93,6 +105,7 @@
       matchPackageNames: ["ghcr.io/gythialy/golang-cross"],
       rangeStrategy: "bump",
       addLabels: ["no automerge"],
+      automerge: false,
       schedule: ["before 3am on Saturday"],
     },
     {

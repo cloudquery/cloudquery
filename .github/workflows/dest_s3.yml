@@ -17,12 +17,21 @@ on:
       - "plugins/destination/filetypes/**"
       - "plugins/destination/s3/**"
       - ".github/workflows/dest_s3.yml"
+  merge_group:
 
 permissions:
   contents: read
 
 jobs:
+  changes:
+    if: github.event_name == 'merge_group'
+    uses: ./.github/workflows/changed_files.yml
+    with:
+      trigger_paths: true
+
   plugins-destination-s3:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.any_changed != 'false' }}
     timeout-minutes: 30
     name: "plugins/destination/s3"
     runs-on: ubuntu-latest
@@ -58,7 +67,7 @@ jobs:
       - name: golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
-          version: v2.14.0
+          version: v2.15.0
           working-directory: plugins/destination/s3
           args: "--config ../../.golangci.yml"
       - name: gen
