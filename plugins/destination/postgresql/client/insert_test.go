@@ -38,6 +38,8 @@ func (*MockBatchResults) Query() (pgx.Rows, error) { return nil, nil }
 
 func (*MockBatchResults) QueryRow() pgx.Row { return nil }
 
+func (*MockBatchResults) Tx() pgx.Tx { return nil }
+
 type MockDBPool struct {
 	sendBatchErrs []error
 	callCount     int
