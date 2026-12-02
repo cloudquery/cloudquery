@@ -23,6 +23,9 @@ const (
 	KindDropRows                  = "drop_rows"
 )
 
+// minHashKeyLength is the shortest hash_key accepted, in bytes.
+const minHashKeyLength = 32
+
 const (
 	UnmatchedDrop     = "drop"
 	UnmatchedCollapse = "collapse"
@@ -40,6 +43,11 @@ type TransformationSpec struct {
 	// of the redacted value to the redaction marker. Defaults to true. Only meaningful
 	// for the obfuscate_* transformation kinds.
 	IncludeSHA *bool `json:"include_sha"`
+
+	// HashKey makes obfuscate_columns use an HMAC-SHA256 under this key instead of a plain SHA-256, so the
+	// stored hash can't be checked against a list of guessed values without the key. Only meaningful for the
+	// obfuscate_columns kind. It is a secret: never log it or put it in an error.
+	HashKey string `json:"hash_key"`
 
 	// Unmatched controls how obfuscate_columns_except handles fields that are not on the
 	// allowlist: "drop" removes them (default), "collapse" replaces each non-allowlisted
@@ -164,6 +172,17 @@ func (s *Spec) Validate() error {
 
 		if t.IncludeSHA != nil && !isObfuscateKind(t.Kind) {
 			err = errors.Join(err, fmt.Errorf("include_sha field must not be specified for %s transformation", t.Kind))
+		}
+
+		if t.HashKey != "" {
+			switch {
+			case t.Kind != KindObfuscateColumns:
+				err = errors.Join(err, fmt.Errorf("hash_key field must not be specified for %s transformation", t.Kind))
+			case !t.ShouldIncludeSHA():
+				err = errors.Join(err, fmt.Errorf("hash_key field must not be specified with include_sha: false for %s transformation", t.Kind))
+			case len(t.HashKey) < minHashKeyLength:
+				err = errors.Join(err, fmt.Errorf("hash_key must be at least %d bytes long for %s transformation", minHashKeyLength, t.Kind))
+			}
 		}
 
 		if t.IncludeKeys {

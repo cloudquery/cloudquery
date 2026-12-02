@@ -1,6 +1,7 @@
 package spec
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -231,6 +232,42 @@ func TestValidate(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "ValidHashKeyOnObfuscateColumns",
+			input: Spec{
+				TransformationSpecs: []TransformationSpec{
+					{Kind: KindObfuscateColumns, Columns: []string{"col1"}, HashKey: testHashKey},
+				},
+			},
+			wantErr: false,
+		},
+		{
+			name: "InvalidHashKeyOnObfuscateColumnsExcept",
+			input: Spec{
+				TransformationSpecs: []TransformationSpec{
+					{Kind: KindObfuscateColumnsExcept, Columns: []string{"col1"}, HashKey: testHashKey},
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "InvalidHashKeyWithIncludeSHAFalse",
+			input: Spec{
+				TransformationSpecs: []TransformationSpec{
+					{Kind: KindObfuscateColumns, Columns: []string{"col1"}, HashKey: testHashKey, IncludeSHA: &[]bool{false}[0]},
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "InvalidHashKeyTooShort",
+			input: Spec{
+				TransformationSpecs: []TransformationSpec{
+					{Kind: KindObfuscateColumns, Columns: []string{"col1"}, HashKey: "short-key"},
+				},
+			},
+			wantErr: true,
+		},
+		{
 			name: "ValidIncludeKeysOnUppercase",
 			input: Spec{
 				TransformationSpecs: []TransformationSpec{
@@ -386,5 +423,22 @@ func TestValidate(t *testing.T) {
 				t.Errorf("Validate() error = %v, wantErr %v", err, tt.wantErr)
 			}
 		})
+	}
+}
+
+const testHashKey = "0123456789abcdef0123456789abcdef"
+
+func TestValidateNeverPrintsHashKey(t *testing.T) {
+	key := "secret-key-that-is-too-short"
+	s := Spec{TransformationSpecs: []TransformationSpec{
+		{Kind: KindObfuscateColumns, Columns: []string{"col1"}, HashKey: key},
+		{Kind: KindRemoveColumns, Columns: []string{"col1"}, HashKey: key + key},
+	}}
+	err := s.Validate()
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	if strings.Contains(err.Error(), key) {
+		t.Errorf("error must not contain the hash key: %v", err)
 	}
 }
