@@ -1,9 +1,5 @@
-# Warning, do not check out untrusted code with
-# the pull_request_target event.
-# the current workflow IS safe as long as you dont checkout untrusted code
-# https://nathandavison.com/blog/github-actions-and-the-threat-of-malicious-pull-requests
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 name: PR Labeler
 permissions:
