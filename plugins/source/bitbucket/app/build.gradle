@@ -8,7 +8,7 @@
 plugins {
     // Apply the application plugin to add support for building a CLI application in Java.
     id 'application'
-    id "io.freefair.lombok" version "9.8.2"
+    id "io.freefair.lombok" version "9.8.3"
     id "com.diffplug.spotless" version "8.12.0"
 }
 
@@ -31,9 +31,9 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 
     // This dependency is used by the application.
-    implementation 'com.fasterxml.jackson.core:jackson-core:2.22.4'
-    implementation 'com.fasterxml.jackson.core:jackson-annotations:2.22'
-    implementation 'com.fasterxml.jackson.core:jackson-databind:2.22.4'
+    implementation 'com.fasterxml.jackson.core:jackson-core:2.23.0'
+    implementation 'com.fasterxml.jackson.core:jackson-annotations:2.23'
+    implementation 'com.fasterxml.jackson.core:jackson-databind:2.23.0'
     implementation 'com.google.guava:guava:33.8.0-jre'
     implementation 'com.konghq:unirest-java:3.14.5'
 
