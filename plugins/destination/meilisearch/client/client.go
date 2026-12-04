@@ -50,9 +50,13 @@ func (c *Client) verifyVersion() error {
 		return err
 	}
 
-	parts := strings.Split(version.PkgVersion, ".")
+	return verifySupportedVersion(version.PkgVersion)
+}
+
+func verifySupportedVersion(pkgVersion string) error {
+	parts := strings.Split(pkgVersion, ".")
 	if len(parts) < 3 {
-		return fmt.Errorf("malformed version %q (expected \"major.minor.patch\"", version)
+		return fmt.Errorf("malformed version %q (expected \"major.minor.patch\"", pkgVersion)
 	}
 
 	major, err := strconv.Atoi(parts[0])
@@ -74,7 +78,7 @@ func (c *Client) verifyVersion() error {
 		return nil
 	}
 
-	return fmt.Errorf("unsupported Meilisearch version %s (must be >= 1.1)", version.PkgVersion)
+	return fmt.Errorf("unsupported Meilisearch version %s (must be >= 1.1)", pkgVersion)
 }
 
 func New(_ context.Context, logger zerolog.Logger, specBytes []byte, opts plugin.NewClientOptions) (plugin.Client, error) {
