@@ -3,6 +3,8 @@ module github.com/cloudquery/cloudquery/plugins/destination/gcs/v5
 go 1.27.3
 
 require (
+	cloud.google.com/go/auth v0.24.4
+	cloud.google.com/go/compute/metadata v0.10.0
 	cloud.google.com/go/storage v1.71.0
 	github.com/apache/arrow-go/v18 v18.9.0
 	github.com/cloudquery/codegen v0.4.1
@@ -20,9 +22,7 @@ require (
 require (
 	cel.dev/expr v0.25.3 // indirect
 	cloud.google.com/go v0.123.0 // indirect
-	cloud.google.com/go/auth v0.24.4 // indirect
 	cloud.google.com/go/auth/oauth2adapt v0.3.1 // indirect
-	cloud.google.com/go/compute/metadata v0.10.0 // indirect
 	cloud.google.com/go/iam v1.15.1 // indirect
 	cloud.google.com/go/monitoring v1.30.0 // indirect
 	github.com/GoogleCloudPlatform/opentelemetry-operations-go/exporter/metric v0.62.0 // indirect

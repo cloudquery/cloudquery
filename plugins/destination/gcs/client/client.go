@@ -76,13 +76,10 @@ func New(ctx context.Context, logger zerolog.Logger, s []byte, newClientOpts plu
 		return nil, fmt.Errorf("%w: %w", errCredentials, err)
 	}
 	c.bucket = c.gcsClient.Bucket(c.spec.Bucket)
-	// we upload it because we want to fail early if we don't have permissions
-	gcpWriter := c.bucket.Object("/tmp/.cq-test-file-" + uuid.NewString()).NewWriter(ctx)
-	if _, err := gcpWriter.Write([]byte("")); err != nil {
-		return nil, fmt.Errorf("%w: %w", errTestWriteFailed, err)
-	}
-	if err := gcpWriter.Close(); err != nil {
-		return nil, fmt.Errorf("%w: %w", errTestWriteFailed, err)
+	if err := c.probeBucketAccess(ctx); err != nil {
+		_ = c.gcsClient.Close()
+		c.gcsClient = nil
+		return nil, err
 	}
 
 	c.writer, err = streamingbatchwriter.New(c,
@@ -96,6 +93,20 @@ func New(ctx context.Context, logger zerolog.Logger, s []byte, newClientOpts plu
 	}
 
 	return c, nil
+}
+
+func (c *Client) probeBucketAccess(ctx context.Context) error {
+	object := c.bucket.Object("/tmp/.cq-test-file-" + uuid.NewString())
+	gcpWriter := object.NewWriter(ctx)
+	if _, err := gcpWriter.Write([]byte("")); err != nil {
+		return fmt.Errorf("%w: %w", errTestWriteFailed, err)
+	}
+	if err := gcpWriter.Close(); err != nil {
+		return fmt.Errorf("%w: %w", errTestWriteFailed, err)
+	}
+	_ = object.Delete(ctx)
+
+	return nil
 }
 
 func isEmptySpec(s []byte) bool {
