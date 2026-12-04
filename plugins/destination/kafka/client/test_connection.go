@@ -81,15 +81,17 @@ func classifyConnectionError(err error, saslEnabled bool) error {
 }
 
 func saslErrorCode(err error, saslEnabled bool) (string, bool) {
-	var kafkaErr sarama.KError
-	if errors.As(err, &kafkaErr) {
-		switch kafkaErr {
-		case sarama.ErrSASLAuthenticationFailed,
-			sarama.ErrIllegalSASLState,
-			sarama.ErrUnsupportedSASLMechanism,
-			sarama.ErrTopicAuthorizationFailed,
-			sarama.ErrGroupAuthorizationFailed,
-			sarama.ErrClusterAuthorizationFailed:
+	// sarama drops the sentinel from its unwrap chain, so a broker error code is
+	// only reachable through errors.Is, never errors.As.
+	for _, authErr := range []sarama.KError{
+		sarama.ErrSASLAuthenticationFailed,
+		sarama.ErrIllegalSASLState,
+		sarama.ErrUnsupportedSASLMechanism,
+		sarama.ErrTopicAuthorizationFailed,
+		sarama.ErrGroupAuthorizationFailed,
+		sarama.ErrClusterAuthorizationFailed,
+	} {
+		if errors.Is(err, authErr) {
 			return codeAuthFailed, true
 		}
 	}

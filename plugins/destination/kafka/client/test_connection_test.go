@@ -56,7 +56,7 @@ func TestConnectionTester(t *testing.T) {
 			name: "bad sasl credentials",
 			spec: `{"format":"json","brokers":["localhost:9092"],"sasl_username":"user","sasl_password":"wrong"}`,
 			clientResult: func() (sarama.Client, error) {
-				return nil, sarama.Wrap(sarama.ErrOutOfBrokers, sarama.ErrSASLAuthenticationFailed)
+				return nil, sarama.Wrap(sarama.ErrOutOfBrokers, sarama.Wrap(sarama.ErrSASLAuthenticationFailed, errors.New("Authentication failed: Invalid username or password")))
 			},
 			expectedCode: codeAuthFailed,
 		},
@@ -64,7 +64,7 @@ func TestConnectionTester(t *testing.T) {
 			name: "unsupported sasl mechanism",
 			spec: `{"format":"json","brokers":["localhost:9092"],"sasl_username":"user","sasl_password":"pass"}`,
 			clientResult: func() (sarama.Client, error) {
-				return nil, sarama.Wrap(sarama.ErrOutOfBrokers, sarama.ErrUnsupportedSASLMechanism)
+				return nil, sarama.Wrap(sarama.ErrOutOfBrokers, sarama.Wrap(sarama.ErrUnsupportedSASLMechanism, errors.New("unsupported SASL mechanism")))
 			},
 			expectedCode: codeAuthFailed,
 		},
