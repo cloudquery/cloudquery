@@ -50,7 +50,7 @@ func NewConnectionTester(createClientFn NewClientFn) plugin.ConnectionTester {
 
 func bucketAccessErrorCode(err error) string {
 	var authErr *auth.Error
-	if errors.As(err, &authErr) {
+	if errors.As(err, &authErr) && !authErr.Temporary() {
 		return codeAuthFailed
 	}
 

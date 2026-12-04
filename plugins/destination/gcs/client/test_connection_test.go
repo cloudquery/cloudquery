@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/cloudquery/plugin-sdk/v4/plugin"
@@ -24,11 +25,13 @@ func TestConnectionTester(t *testing.T) {
 		spec         string
 		uploadStatus int
 		code         string
+		probeDeleted bool
 	}{
 		{
 			name:         "ok",
 			spec:         `{"bucket": "test", "path": "test", "format": "csv"}`,
 			uploadStatus: http.StatusOK,
+			probeDeleted: true,
 		},
 		{
 			name:         "error/unauthenticated",
@@ -72,8 +75,13 @@ func TestConnectionTester(t *testing.T) {
 		tc := cases[idx]
 
 		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var deleted bool
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method == http.MethodDelete {
+					mu.Lock()
+					deleted = true
+					mu.Unlock()
 					w.WriteHeader(http.StatusNoContent)
 					return
 				}
@@ -89,28 +97,55 @@ func TestConnectionTester(t *testing.T) {
 
 			err := NewConnectionTester(New)(context.Background(), zerolog.Nop(), []byte(tc.spec))
 			requireCode(t, err, tc.code)
+
+			mu.Lock()
+			defer mu.Unlock()
+			require.Equal(t, tc.probeDeleted, deleted)
 		})
 	}
 }
 
-func TestConnectionTesterInvalidServiceAccountKey(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte(`{"error": "invalid_grant", "error_description": "Invalid grant: account not found"}`))
-	}))
-	defer server.Close()
+func TestConnectionTesterTokenFailure(t *testing.T) {
+	cases := []struct {
+		name        string
+		tokenStatus int
+		code        string
+	}{
+		{
+			name:        "invalid service account key",
+			tokenStatus: http.StatusBadRequest,
+			code:        codeAuthFailed,
+		},
+		{
+			name:        "token endpoint unavailable",
+			tokenStatus: http.StatusServiceUnavailable,
+			code:        codeConnectionFailed,
+		},
+	}
 
-	specBytes, err := json.Marshal(map[string]any{
-		"bucket":                   "test",
-		"path":                     "test",
-		"format":                   "csv",
-		"service_account_key_json": serviceAccountKeyJSON(t, server.URL),
-	})
-	require.NoError(t, err)
+	for idx := range cases {
+		tc := cases[idx]
 
-	err = NewConnectionTester(New)(context.Background(), zerolog.Nop(), specBytes)
-	requireCode(t, err, codeAuthFailed)
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.tokenStatus)
+				_, _ = w.Write([]byte(`{"error": "invalid_grant", "error_description": "Invalid grant: account not found"}`))
+			}))
+			defer server.Close()
+
+			specBytes, err := json.Marshal(map[string]any{
+				"bucket":                   "test",
+				"path":                     "test",
+				"format":                   "csv",
+				"service_account_key_json": serviceAccountKeyJSON(t, server.URL),
+			})
+			require.NoError(t, err)
+
+			err = NewConnectionTester(New)(context.Background(), zerolog.Nop(), specBytes)
+			requireCode(t, err, tc.code)
+		})
+	}
 }
 
 func requireCode(t *testing.T, err error, code string) {
@@ -138,9 +173,12 @@ func serviceAccountKeyJSON(t *testing.T, tokenURL string) string {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 
+	privateKeyBytes, err := x509.MarshalPKCS8PrivateKey(key)
+	require.NoError(t, err)
+
 	privateKey := pem.EncodeToMemory(&pem.Block{
 		Type:  "PRIVATE KEY",
-		Bytes: x509.MarshalPKCS1PrivateKey(key),
+		Bytes: privateKeyBytes,
 	})
 
 	keyJSON, err := json.Marshal(map[string]string{
