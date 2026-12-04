@@ -72,7 +72,9 @@ func deepestExistingAncestor(dir string) (string, error) {
 func removeCreatedDirs(dir, existing string) {
 	for current := dir; current != existing; {
 		if err := os.Remove(current); err != nil {
-			return
+			if _, statErr := os.Lstat(current); statErr == nil {
+				return
+			}
 		}
 		parent := filepath.Dir(current)
 		if parent == current {

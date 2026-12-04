@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/cloudquery/cloudquery/plugins/destination/file/v5/client/spec"
@@ -107,6 +108,18 @@ func TestConnectionTesterCleansUp(t *testing.T) {
 	s := newSpec(filepath.Join(dir, "nested", "{{TABLE}}", "{{UUID}}.json"))
 
 	require.NoError(t, ConnectionTester(context.Background(), zerolog.New(os.Stdout), marshalSpec(t, s)))
+
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
+}
+
+func TestConnectionTesterCleansUpWhenMkdirAllFails(t *testing.T) {
+	dir := t.TempDir()
+	tooLong := strings.Repeat("x", 300)
+	s := newSpec(filepath.Join(dir, "a", "b", tooLong, "{{TABLE}}", "{{UUID}}.json"))
+
+	require.Error(t, ConnectionTester(context.Background(), zerolog.New(os.Stdout), marshalSpec(t, s)))
 
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
