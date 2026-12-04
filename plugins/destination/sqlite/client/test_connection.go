@@ -40,22 +40,19 @@ func TestConnection(ctx context.Context, _ zerolog.Logger, specBytes []byte) err
 	if path == "" {
 		return testOpen(ctx, s.ConnectionString, path)
 	}
+	path = resolveSymlink(path)
 
 	if err := checkDirectory(filepath.Dir(path)); err != nil {
 		return err
 	}
 
-	_, statErr := os.Stat(path)
-	createsFile := errors.Is(statErr, fs.ErrNotExist)
-
-	if err := testOpen(ctx, s.ConnectionString, path); err != nil {
-		return err
+	if !createsDatabase(s.ConnectionString) && !fileExists(path) {
+		return plugin.NewTestConnError(codePathNotFound, fmt.Errorf("database file %q does not exist", path))
 	}
 
-	if createsFile {
-		removeEmptyFile(path)
-	}
-	return nil
+	defer removeFiles(missingFiles(databaseFiles(path)))
+
+	return testOpen(ctx, s.ConnectionString, path)
 }
 
 func testOpen(ctx context.Context, connectionString, path string) error {
@@ -100,10 +97,45 @@ func checkDirectory(dir string) error {
 	return nil
 }
 
-func removeEmptyFile(path string) {
-	if info, err := os.Stat(path); err == nil && info.Size() == 0 {
-		_ = os.Remove(path)
+func resolveSymlink(path string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
 	}
+	target, err := os.Readlink(path)
+	if err != nil {
+		return path
+	}
+	if filepath.IsAbs(target) {
+		return target
+	}
+	return filepath.Join(filepath.Dir(path), target)
+}
+
+func databaseFiles(path string) []string {
+	return []string{path, path + "-wal", path + "-shm", path + "-journal"}
+}
+
+func missingFiles(paths []string) []string {
+	var missing []string
+	for _, path := range paths {
+		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+			missing = append(missing, path)
+		}
+	}
+	return missing
+}
+
+func removeFiles(paths []string) {
+	for _, path := range paths {
+		if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() {
+			_ = os.Remove(path)
+		}
+	}
+}
+
+func fileExists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
 }
 
 func classify(err error, path string) error {
@@ -124,22 +156,51 @@ func classify(err error, path string) error {
 	return plugin.NewTestConnError(codeConnectionFailed, err)
 }
 
-func databasePath(connectionString string) string {
-	path := strings.TrimPrefix(connectionString, "file:")
-	params := ""
-	if i := strings.IndexByte(path, '?'); i >= 0 {
-		path, params = path[:i], path[i+1:]
+func createsDatabase(connectionString string) bool {
+	switch connectionMode(connectionString) {
+	case "ro", "rw":
+		return false
+	default:
+		return true
 	}
-	if path == "" || path == ":memory:" || isInMemoryMode(params) {
+}
+
+func connectionMode(connectionString string) string {
+	if !strings.HasPrefix(connectionString, "file:") {
+		return ""
+	}
+	u, err := url.Parse(connectionString)
+	if err != nil {
+		return ""
+	}
+	return u.Query().Get("mode")
+}
+
+func databasePath(connectionString string) string {
+	if !strings.HasPrefix(connectionString, "file:") {
+		if connectionString == ":memory:" {
+			return ""
+		}
+		return connectionString
+	}
+
+	u, err := url.Parse(connectionString)
+	if err != nil {
+		return ""
+	}
+	if u.Host != "" && !strings.EqualFold(u.Host, "localhost") {
+		return ""
+	}
+
+	path := u.Path
+	if u.Opaque != "" {
+		path, err = url.PathUnescape(u.Opaque)
+		if err != nil {
+			return ""
+		}
+	}
+	if path == "" || path == ":memory:" || u.Query().Get("mode") == "memory" {
 		return ""
 	}
 	return path
-}
-
-func isInMemoryMode(params string) bool {
-	values, err := url.ParseQuery(params)
-	if err != nil {
-		return false
-	}
-	return values.Get("mode") == "memory"
 }
