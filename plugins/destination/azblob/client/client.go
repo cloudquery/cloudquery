@@ -53,7 +53,8 @@ func New(ctx context.Context, logger zerolog.Logger, s []byte, opts plugin.NewCl
 		return c, nil
 	}
 
-	if err := json.Unmarshal(s, &c.spec); err != nil {
+	c.spec = &spec.Spec{}
+	if err := json.Unmarshal(s, c.spec); err != nil {
 		return nil, fmt.Errorf("failed to unmarshal azblob spec: %w", err)
 	}
 	if err := c.spec.Validate(); err != nil {

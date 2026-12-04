@@ -48,7 +48,8 @@ func New(ctx context.Context, logger zerolog.Logger, specByte []byte, opts plugi
 	if opts.NoConnection {
 		return c, nil
 	}
-	if err := json.Unmarshal(specByte, &c.spec); err != nil {
+	c.spec = &spec.Spec{}
+	if err := json.Unmarshal(specByte, c.spec); err != nil {
 		return nil, errors.Join(errInvalidSpec, err)
 	}
 	c.spec.SetDefaults()
