@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"time"
 
 	"github.com/IBM/sarama"
 	"github.com/cloudquery/cloudquery/plugins/destination/kafka/v5/client/spec"
@@ -22,6 +23,7 @@ const (
 	codeUnreachable = "UNREACHABLE"
 	codeTLSFailed   = "TLS_FAILED"
 	codeAuthFailed  = "AUTH_FAILED"
+	codeTimeout     = "TIMEOUT"
 	codeConnFailed  = "CONN_FAILED"
 )
 
@@ -30,7 +32,7 @@ type newKafkaClientFn func(brokers []string, conf *sarama.Config) (sarama.Client
 var TestConnection = NewConnectionTester(sarama.NewClient)
 
 func NewConnectionTester(newKafkaClient newKafkaClientFn) plugin.ConnectionTester {
-	return func(_ context.Context, logger zerolog.Logger, specBytes []byte) error {
+	return func(ctx context.Context, logger zerolog.Logger, specBytes []byte) error {
 		var s spec.Spec
 		if err := json.Unmarshal(specBytes, &s); err != nil {
 			return plugin.NewTestConnError(codeInvalidSpec, fmt.Errorf("failed to unmarshal spec: %w", err))
@@ -40,15 +42,20 @@ func NewConnectionTester(newKafkaClient newKafkaClientFn) plugin.ConnectionTeste
 		}
 		s.SetDefaults()
 
+		if s.Verbose {
+			sarama.Logger = NewSaramaLoggerAdapter(logger)
+		}
+
 		conf, err := newSaramaConfig(&s, logger)
 		if err != nil {
 			return plugin.NewTestConnError(codeInvalidSpec, err)
 		}
 		conf.Metadata.Retry.Max = 0
+		applyDeadline(ctx, conf)
 
-		kafkaClient, err := newKafkaClient(s.Brokers, conf)
+		kafkaClient, err := dialKafka(ctx, newKafkaClient, s.Brokers, conf)
 		if err != nil {
-			return classifyConnectionError(err, conf.Net.SASL.Enable)
+			return classifyConnectionError(err)
 		}
 		if err := kafkaClient.Close(); err != nil {
 			return plugin.NewTestConnError(codeConnFailed, err)
@@ -58,18 +65,64 @@ func NewConnectionTester(newKafkaClient newKafkaClientFn) plugin.ConnectionTeste
 	}
 }
 
-func classifyConnectionError(err error, saslEnabled bool) error {
-	if code, ok := saslErrorCode(err, saslEnabled); ok {
-		return plugin.NewTestConnError(code, err)
+func applyDeadline(ctx context.Context, conf *sarama.Config) {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return
+	}
+	remaining := time.Until(deadline)
+	if remaining <= 0 {
+		remaining = time.Millisecond
+	}
+	conf.Net.DialTimeout = min(conf.Net.DialTimeout, remaining)
+	conf.Net.ReadTimeout = min(conf.Net.ReadTimeout, remaining)
+	conf.Net.WriteTimeout = min(conf.Net.WriteTimeout, remaining)
+}
+
+func dialKafka(ctx context.Context, newKafkaClient newKafkaClientFn, brokers []string, conf *sarama.Config) (sarama.Client, error) {
+	type dialResult struct {
+		client sarama.Client
+		err    error
+	}
+	results := make(chan dialResult, 1)
+	go func() {
+		client, err := newKafkaClient(brokers, conf)
+		results <- dialResult{client: client, err: err}
+	}()
+
+	select {
+	case result := <-results:
+		return result.client, result.err
+	case <-ctx.Done():
+		go func() {
+			if result := <-results; result.client != nil {
+				_ = result.client.Close()
+			}
+		}()
+		return nil, ctx.Err()
+	}
+}
+
+func classifyConnectionError(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return plugin.NewTestConnError(codeTimeout, fmt.Errorf("stopped while connecting to the Kafka brokers: %w", err))
+	}
+
+	if saslErrorCode(err) {
+		return plugin.NewTestConnError(codeAuthFailed, err)
 	}
 
 	var dnsErr *net.DNSError
 	if errors.As(err, &dnsErr) {
-		return plugin.NewTestConnError(codeDNSFailed, fmt.Errorf("no such host %q", dnsErr.Name))
+		return plugin.NewTestConnError(codeDNSFailed, fmt.Errorf("failed to resolve broker host %q: %w", dnsErr.Name, err))
 	}
 
 	if isTLSError(err) {
 		return plugin.NewTestConnError(codeTLSFailed, err)
+	}
+
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return plugin.NewTestConnError(codeUnreachable, fmt.Errorf("the broker closed the connection, check whether it expects TLS or SASL: %w", err))
 	}
 
 	var opErr *net.OpError
@@ -80,7 +133,7 @@ func classifyConnectionError(err error, saslEnabled bool) error {
 	return plugin.NewTestConnError(codeConnFailed, err)
 }
 
-func saslErrorCode(err error, saslEnabled bool) (string, bool) {
+func saslErrorCode(err error) bool {
 	// sarama drops the sentinel from its unwrap chain, so a broker error code is
 	// only reachable through errors.Is, never errors.As.
 	for _, authErr := range []sarama.KError{
@@ -92,17 +145,11 @@ func saslErrorCode(err error, saslEnabled bool) (string, bool) {
 		sarama.ErrClusterAuthorizationFailed,
 	} {
 		if errors.Is(err, authErr) {
-			return codeAuthFailed, true
+			return true
 		}
 	}
 
-	// A broker that rejects SASL/PLAIN credentials over the v0 handshake closes
-	// the connection instead of answering with an error code.
-	if saslEnabled && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)) {
-		return codeAuthFailed, true
-	}
-
-	return "", false
+	return false
 }
 
 func isTLSError(err error) bool {
