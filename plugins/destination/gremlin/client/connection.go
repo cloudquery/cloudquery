@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -40,7 +41,7 @@ func NewConnectionTester(createClientFunc NewClientFunc) plugin.ConnectionTester
 
 		c, ok := cl.(*Client)
 		if !ok {
-			return nil
+			return plugin.NewTestConnError(codeConnectionFailed, fmt.Errorf("unexpected client type %T", cl))
 		}
 		if err := c.verifyConnectivity(ctx); err != nil {
 			return testConnError(err)

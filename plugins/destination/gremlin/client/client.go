@@ -40,7 +40,8 @@ func New(ctx context.Context, logger zerolog.Logger, spec []byte, opts plugin.Ne
 	if opts.NoConnection {
 		return c, nil
 	}
-	if err := json.Unmarshal(spec, &c.spec); err != nil {
+	c.spec = &Spec{}
+	if err := json.Unmarshal(spec, c.spec); err != nil {
 		return nil, fmt.Errorf("%w: failed to unmarshal gremlin spec: %w", errInvalidSpec, err)
 	}
 	if err := c.spec.Validate(); err != nil {

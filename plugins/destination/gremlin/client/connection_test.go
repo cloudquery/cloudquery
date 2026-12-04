@@ -2,7 +2,6 @@ package client
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -27,16 +26,19 @@ func TestConnectionTester(t *testing.T) {
 			clientBuilder: func() (plugin.Client, error) { return &Client{}, nil },
 		},
 		{
-			name:          "error/invalid_spec_unmarshal",
-			spec:          []byte(`{null}`),
-			code:          codeInvalidSpec,
-			clientBuilder: func() (plugin.Client, error) { return &Client{}, nil },
+			name: "error/invalid_spec_unmarshal",
+			spec: []byte(`{null}`),
+			code: codeInvalidSpec,
 		},
 		{
-			name:          "error/invalid_spec_validate",
-			spec:          []byte(`{"endpoint": ""}`),
-			code:          codeInvalidSpec,
-			clientBuilder: func() (plugin.Client, error) { return &Client{}, nil },
+			name: "error/invalid_spec_validate",
+			spec: []byte(`{"endpoint": ""}`),
+			code: codeInvalidSpec,
+		},
+		{
+			name: "error/invalid_spec_null",
+			spec: []byte(`null`),
+			code: codeInvalidSpec,
 		},
 		{
 			name: "error/unreachable_dns",
@@ -100,18 +102,14 @@ func TestConnectionTester(t *testing.T) {
 		tc := cases[idx]
 
 		t.Run(tc.name, func(t *testing.T) {
-			tester := NewConnectionTester(func(_ context.Context, _ zerolog.Logger, specBytes []byte, _ plugin.NewClientOptions) (plugin.Client, error) {
-				spec := &Spec{}
-				if err := json.Unmarshal(specBytes, spec); err != nil {
-					return nil, fmt.Errorf("%w: failed to unmarshal gremlin spec: %w", errInvalidSpec, err)
+			newClient := New
+			if tc.clientBuilder != nil {
+				newClient = func(context.Context, zerolog.Logger, []byte, plugin.NewClientOptions) (plugin.Client, error) {
+					return tc.clientBuilder()
 				}
-				if err := spec.Validate(); err != nil {
-					return nil, fmt.Errorf("%w: %w", errInvalidSpec, err)
-				}
-				spec.SetDefaults()
+			}
 
-				return tc.clientBuilder()
-			})
+			tester := NewConnectionTester(newClient)
 
 			err := tester(context.Background(), zerolog.Nop(), tc.spec)
 			if tc.code == "" {
