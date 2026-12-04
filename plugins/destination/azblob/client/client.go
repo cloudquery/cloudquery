@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"github.com/cloudquery/cloudquery/plugins/destination/azblob/v4/client/spec"
@@ -17,8 +19,14 @@ import (
 	"github.com/rs/zerolog"
 )
 
+const storageScope = "https://storage.azure.com/.default"
+
+var newCredential = func() (azcore.TokenCredential, error) {
+	return azidentity.NewDefaultAzureCredential(nil)
+}
+
 var (
-	errCredentialFailed    = errors.New("failed to create Azure credential")
+	errCredentialFailed    = errors.New("failed to authenticate with Azure")
 	errStorageClientFailed = errors.New("failed to create Azure storage client")
 	errTestWriteFailed     = errors.New("failed to write test file to Azure")
 )
@@ -63,18 +71,21 @@ func New(ctx context.Context, logger zerolog.Logger, s []byte, opts plugin.NewCl
 		return c, nil
 	}
 
-	cred, err := azidentity.NewDefaultAzureCredential(nil)
+	cred, err := newCredential()
 	if err != nil {
-		return nil, errors.Join(errCredentialFailed, err)
+		return nil, fmt.Errorf("%w: %w", errCredentialFailed, err)
+	}
+	if _, err := cred.GetToken(ctx, policy.TokenRequestOptions{Scopes: []string{storageScope}}); err != nil {
+		return nil, fmt.Errorf("%w: %w", errCredentialFailed, err)
 	}
 	c.storageClient, err = azblob.NewClient("https://"+c.spec.StorageAccount+".blob.core.windows.net", cred, nil)
 	if err != nil {
-		return nil, errors.Join(errStorageClientFailed, err)
+		return nil, fmt.Errorf("%w: %w", errStorageClientFailed, err)
 	}
 
 	_, err = c.storageClient.UploadStream(ctx, c.spec.Container, "cq-test-file", strings.NewReader(""), nil)
 	if err != nil {
-		return nil, errors.Join(errTestWriteFailed, err)
+		return nil, fmt.Errorf("%w: %w", errTestWriteFailed, err)
 	}
 
 	c.writer, err = streamingbatchwriter.New(c,

@@ -4,11 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
+	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/cloudquery/cloudquery/plugins/destination/azblob/v4/client/spec"
 	"github.com/cloudquery/plugin-sdk/v4/plugin"
 	"github.com/rs/zerolog"
@@ -56,11 +60,35 @@ func TestConnectionTester(t *testing.T) {
 			},
 		},
 		{
-			name:         "credential failure",
+			name:         "no credential available",
 			spec:         validSpec,
 			expectedCode: codeAuthFailed,
 			clientBuilder: func() (plugin.Client, error) {
-				return nil, errors.Join(errCredentialFailed, errors.New("no credential found"))
+				return nil, fmt.Errorf("%w: %w", errCredentialFailed, azidentity.NewCredentialUnavailableError("DefaultAzureCredential: failed to acquire a token"))
+			},
+		},
+		{
+			name:         "expired login",
+			spec:         validSpec,
+			expectedCode: codeAuthFailed,
+			clientBuilder: func() (plugin.Client, error) {
+				return nil, fmt.Errorf("%w: %w", errCredentialFailed, &azidentity.AuthenticationFailedError{})
+			},
+		},
+		{
+			name:         "login endpoint does not resolve",
+			spec:         validSpec,
+			expectedCode: codeDNSFailed,
+			clientBuilder: func() (plugin.Client, error) {
+				return nil, fmt.Errorf("%w: %w", errCredentialFailed, &net.DNSError{Name: "login.microsoftonline.com", IsNotFound: true})
+			},
+		},
+		{
+			name:         "login endpoint unreachable",
+			spec:         validSpec,
+			expectedCode: codeConnectionFailed,
+			clientBuilder: func() (plugin.Client, error) {
+				return nil, fmt.Errorf("%w: %w", errCredentialFailed, &url.Error{Op: "Post", URL: "https://login.microsoftonline.com", Err: errors.New("connection refused")})
 			},
 		},
 		{
@@ -68,7 +96,7 @@ func TestConnectionTester(t *testing.T) {
 			spec:         validSpec,
 			expectedCode: codeDNSFailed,
 			clientBuilder: func() (plugin.Client, error) {
-				return nil, errors.Join(errTestWriteFailed, &net.DNSError{Name: "test.blob.core.windows.net", IsNotFound: true})
+				return nil, fmt.Errorf("%w: %w", errTestWriteFailed, &net.DNSError{Name: "test.blob.core.windows.net", IsNotFound: true})
 			},
 		},
 		{
@@ -76,7 +104,7 @@ func TestConnectionTester(t *testing.T) {
 			spec:         validSpec,
 			expectedCode: codeAuthFailed,
 			clientBuilder: func() (plugin.Client, error) {
-				return nil, errors.Join(errTestWriteFailed, responseError(http.StatusUnauthorized, "AuthenticationFailed"))
+				return nil, fmt.Errorf("%w: %w", errTestWriteFailed, responseError(http.StatusUnauthorized, "AuthenticationFailed"))
 			},
 		},
 		{
@@ -84,7 +112,7 @@ func TestConnectionTester(t *testing.T) {
 			spec:         validSpec,
 			expectedCode: codeUnauthorized,
 			clientBuilder: func() (plugin.Client, error) {
-				return nil, errors.Join(errTestWriteFailed, responseError(http.StatusForbidden, "AuthorizationPermissionMismatch"))
+				return nil, fmt.Errorf("%w: %w", errTestWriteFailed, responseError(http.StatusForbidden, "AuthorizationPermissionMismatch"))
 			},
 		},
 		{
@@ -92,7 +120,7 @@ func TestConnectionTester(t *testing.T) {
 			spec:         validSpec,
 			expectedCode: codeUnknownContainer,
 			clientBuilder: func() (plugin.Client, error) {
-				return nil, errors.Join(errTestWriteFailed, responseError(http.StatusNotFound, "ContainerNotFound"))
+				return nil, fmt.Errorf("%w: %w", errTestWriteFailed, responseError(http.StatusNotFound, "ContainerNotFound"))
 			},
 		},
 		{
@@ -100,15 +128,15 @@ func TestConnectionTester(t *testing.T) {
 			spec:         validSpec,
 			expectedCode: codeUnauthorized,
 			clientBuilder: func() (plugin.Client, error) {
-				return nil, errors.Join(errTestWriteFailed, responseError(http.StatusForbidden, "SomethingElse"))
+				return nil, fmt.Errorf("%w: %w", errTestWriteFailed, responseError(http.StatusForbidden, "SomethingElse"))
 			},
 		},
 		{
 			name:         "storage client failure",
 			spec:         validSpec,
-			expectedCode: codeConnFailed,
+			expectedCode: codeConnectionFailed,
 			clientBuilder: func() (plugin.Client, error) {
-				return nil, errors.Join(errStorageClientFailed, errors.New("bad service url"))
+				return nil, fmt.Errorf("%w: %w", errStorageClientFailed, errors.New("bad service url"))
 			},
 		},
 	}
@@ -133,6 +161,54 @@ func TestConnectionTester(t *testing.T) {
 				require.NoError(t, err)
 				return
 			}
+
+			var connErr *plugin.TestConnError
+			require.ErrorAs(t, err, &connErr)
+			require.Equal(t, tc.expectedCode, connErr.Code)
+		})
+	}
+}
+
+type fakeCredential struct {
+	err error
+}
+
+func (f fakeCredential) GetToken(context.Context, policy.TokenRequestOptions) (azcore.AccessToken, error) {
+	return azcore.AccessToken{}, f.err
+}
+
+func TestConnectionTesterCredentialErrors(t *testing.T) {
+	cases := []struct {
+		name         string
+		err          error
+		expectedCode string
+	}{
+		{
+			name:         "no credential in the chain",
+			err:          azidentity.NewCredentialUnavailableError("DefaultAzureCredential: failed to acquire a token"),
+			expectedCode: codeAuthFailed,
+		},
+		{
+			name:         "rejected credential",
+			err:          &azidentity.AuthenticationFailedError{},
+			expectedCode: codeAuthFailed,
+		},
+		{
+			name:         "login endpoint does not resolve",
+			err:          &net.DNSError{Name: "login.microsoftonline.com", IsNotFound: true},
+			expectedCode: codeDNSFailed,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			original := newCredential
+			t.Cleanup(func() { newCredential = original })
+			newCredential = func() (azcore.TokenCredential, error) {
+				return fakeCredential{err: tc.err}, nil
+			}
+
+			err := NewConnectionTester(New)(context.Background(), zerolog.Nop(), []byte(validSpec))
 
 			var connErr *plugin.TestConnError
 			require.ErrorAs(t, err, &connErr)
