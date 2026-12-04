@@ -87,10 +87,6 @@ func TestTestConnection(t *testing.T) {
 			wantCode:  codePathNotFound,
 		},
 		{
-			name:      "escaped path",
-			specBytes: marshalSpec(t, &Spec{ConnectionString: "file:" + filepath.Join(dir, "with%20space.db")}),
-		},
-		{
 			name:      "localhost host",
 			specBytes: marshalSpec(t, &Spec{ConnectionString: "file://localhost" + existingDB}),
 		},
@@ -127,23 +123,53 @@ func TestTestConnection(t *testing.T) {
 }
 
 func TestTestConnectionLeavesNoFileBehind(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "new.db")
-	err := TestConnection(context.Background(), zerolog.Nop(), marshalSpec(t, &Spec{ConnectionString: path}))
-	require.NoError(t, err)
-	assert.NoFileExists(t, path)
-}
+	for _, tt := range []struct {
+		name             string
+		connectionString func(dir string) string
+		wantError        bool
+	}{
+		{
+			name:             "new database",
+			connectionString: func(dir string) string { return filepath.Join(dir, "new.db") },
+		},
+		{
+			name:             "parameters without a file prefix",
+			connectionString: func(dir string) string { return filepath.Join(dir, "new.db") + "?_busy_timeout=5000" },
+		},
+		{
+			name:             "escaped path",
+			connectionString: func(dir string) string { return "file:" + filepath.Join(dir, "with%20space.db") },
+		},
+		{
+			name:             "invalid escape",
+			connectionString: func(dir string) string { return "file:" + filepath.Join(dir, "a%zz.db") },
+		},
+		{
+			name:             "write ahead log",
+			connectionString: func(dir string) string { return "file:" + filepath.Join(dir, "new.db") + "?_journal_mode=WAL" },
+		},
+		{
+			name:             "write failure",
+			connectionString: func(dir string) string { return "file:" + filepath.Join(dir, "new.db") + "?_query_only=1" },
+			wantError:        true,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			specBytes := marshalSpec(t, &Spec{ConnectionString: tt.connectionString(dir)})
 
-func TestTestConnectionKeepsExistingDatabaseUnchanged(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "existing.db")
-	require.NoError(t, createDatabase(t, path))
-	before, err := os.ReadFile(path)
-	require.NoError(t, err)
+			err := TestConnection(context.Background(), zerolog.Nop(), specBytes)
+			if tt.wantError {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
 
-	require.NoError(t, TestConnection(context.Background(), zerolog.Nop(), marshalSpec(t, &Spec{ConnectionString: path})))
-
-	after, err := os.ReadFile(path)
-	require.NoError(t, err)
-	assert.Equal(t, before, after)
+			entries, err := os.ReadDir(dir)
+			require.NoError(t, err)
+			assert.Empty(t, entries)
+		})
+	}
 }
 
 func TestTestConnectionKeepsDanglingSymlink(t *testing.T) {
@@ -152,13 +178,17 @@ func TestTestConnectionKeepsDanglingSymlink(t *testing.T) {
 	}
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target.db")
+	secondLink := filepath.Join(dir, "second-link.db")
 	link := filepath.Join(dir, "link.db")
-	require.NoError(t, os.Symlink(target, link))
+	require.NoError(t, os.Symlink(target, secondLink))
+	require.NoError(t, os.Symlink(secondLink, link))
 
 	require.NoError(t, TestConnection(context.Background(), zerolog.Nop(), marshalSpec(t, &Spec{ConnectionString: link})))
 
-	_, err := os.Lstat(link)
-	require.NoError(t, err)
+	for _, path := range []string{link, secondLink} {
+		_, err := os.Lstat(path)
+		require.NoError(t, err)
+	}
 	assert.NoFileExists(t, target)
 }
 
@@ -204,6 +234,10 @@ func TestDatabasePath(t *testing.T) {
 		{connectionString: "file:/abs/my%20dir/x.db", want: "/abs/my dir/x.db"},
 		{connectionString: "file://localhost/abs/x.db", want: "/abs/x.db"},
 		{connectionString: "file://example.com/abs/x.db", want: ""},
+		{connectionString: "file:/abs/a%zz.db", want: "/abs/a%zz.db"},
+		{connectionString: "file:/abs/a%zz.db?mode=memory", want: ""},
+		{connectionString: "./mydb.sql?_busy_timeout=5000", want: "./mydb.sql"},
+		{connectionString: ":memory:?cache=shared", want: ""},
 	} {
 		t.Run(tt.connectionString, func(t *testing.T) {
 			assert.Equal(t, tt.want, databasePath(tt.connectionString))

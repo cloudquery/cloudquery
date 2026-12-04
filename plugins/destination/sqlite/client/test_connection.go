@@ -24,6 +24,8 @@ const (
 	codePermissionDenied = "PERMISSION_DENIED"
 	codeInvalidDatabase  = "INVALID_DATABASE"
 	codeConnectionFailed = "CONNECTION_FAILED"
+
+	maxSymlinkDepth = 32
 )
 
 func TestConnection(ctx context.Context, _ zerolog.Logger, specBytes []byte) error {
@@ -98,20 +100,26 @@ func checkDirectory(dir string) error {
 }
 
 func resolveSymlink(path string) string {
-	if resolved, err := filepath.EvalSymlinks(path); err == nil {
-		return resolved
+	for range maxSymlinkDepth {
+		if resolved, err := filepath.EvalSymlinks(path); err == nil {
+			return resolved
+		}
+		target, err := os.Readlink(path)
+		if err != nil {
+			return path
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(path), target)
+		}
+		path = target
 	}
-	target, err := os.Readlink(path)
-	if err != nil {
-		return path
-	}
-	if filepath.IsAbs(target) {
-		return target
-	}
-	return filepath.Join(filepath.Dir(path), target)
+	return path
 }
 
 func databaseFiles(path string) []string {
+	if fileExists(path) {
+		return nil
+	}
 	return []string{path, path + "-wal", path + "-shm", path + "-journal"}
 }
 
@@ -156,6 +164,22 @@ func classify(err error, path string) error {
 	return plugin.NewTestConnError(codeConnectionFailed, err)
 }
 
+func unparsedDatabasePath(connectionString string) string {
+	path := strings.TrimPrefix(connectionString, "file:")
+	params := ""
+	if i := strings.IndexByte(path, '?'); i >= 0 {
+		path, params = path[:i], path[i+1:]
+	}
+	if unescaped, err := url.PathUnescape(path); err == nil {
+		path = unescaped
+	}
+	values, _ := url.ParseQuery(params)
+	if path == "" || path == ":memory:" || values.Get("mode") == "memory" {
+		return ""
+	}
+	return path
+}
+
 func createsDatabase(connectionString string) bool {
 	switch connectionMode(connectionString) {
 	case "ro", "rw":
@@ -178,15 +202,19 @@ func connectionMode(connectionString string) string {
 
 func databasePath(connectionString string) string {
 	if !strings.HasPrefix(connectionString, "file:") {
-		if connectionString == ":memory:" {
+		path := connectionString
+		if i := strings.IndexByte(path, '?'); i >= 1 {
+			path = path[:i]
+		}
+		if path == ":memory:" {
 			return ""
 		}
-		return connectionString
+		return path
 	}
 
 	u, err := url.Parse(connectionString)
 	if err != nil {
-		return ""
+		return unparsedDatabasePath(connectionString)
 	}
 	if u.Host != "" && !strings.EqualFold(u.Host, "localhost") {
 		return ""
