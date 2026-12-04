@@ -2,89 +2,69 @@ package client
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/json"
-	"errors"
+	"encoding/pem"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
-	"cloud.google.com/go/storage"
-	"github.com/cloudquery/cloudquery/plugins/destination/gcs/v5/client/spec"
 	"github.com/cloudquery/plugin-sdk/v4/plugin"
 	"github.com/rs/zerolog"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/api/googleapi"
 )
 
 func TestConnectionTester(t *testing.T) {
 	cases := []struct {
-		name          string
-		spec          []byte
-		code          string
-		clientBuilder func() (plugin.Client, error)
+		name         string
+		spec         string
+		uploadStatus int
+		code         string
 	}{
 		{
-			name: "ok",
-			spec: []byte(`{"bucket": "test", "path": "test", "format": "csv"}`),
-			clientBuilder: func() (plugin.Client, error) {
-				return &Client{}, nil
-			},
+			name:         "ok",
+			spec:         `{"bucket": "test", "path": "test", "format": "csv"}`,
+			uploadStatus: http.StatusOK,
 		},
 		{
-			name: "error/credentials",
-			spec: []byte(`{"bucket": "test", "path": "test", "format": "csv"}`),
-			code: codeAuthFailed,
-			clientBuilder: func() (plugin.Client, error) {
-				return nil, errors.Join(errCredentials, assert.AnError)
-			},
+			name:         "error/unauthenticated",
+			spec:         `{"bucket": "test", "path": "test", "format": "csv"}`,
+			uploadStatus: http.StatusUnauthorized,
+			code:         codeUnauthorized,
 		},
 		{
-			name: "error/unauthorized",
-			spec: []byte(`{"bucket": "test", "path": "test", "format": "csv"}`),
-			code: codeUnauthorized,
-			clientBuilder: func() (plugin.Client, error) {
-				return nil, errors.Join(errTestWriteFailed, &googleapi.Error{Code: http.StatusForbidden})
-			},
+			name:         "error/forbidden",
+			spec:         `{"bucket": "test", "path": "test", "format": "csv"}`,
+			uploadStatus: http.StatusForbidden,
+			code:         codeUnauthorized,
 		},
 		{
-			name: "error/bucket not found",
-			spec: []byte(`{"bucket": "test", "path": "test", "format": "csv"}`),
-			code: codeBucketNotFound,
-			clientBuilder: func() (plugin.Client, error) {
-				return nil, errors.Join(errTestWriteFailed, storage.ErrBucketNotExist)
-			},
+			name:         "error/bucket not found",
+			spec:         `{"bucket": "test", "path": "test", "format": "csv"}`,
+			uploadStatus: http.StatusNotFound,
+			code:         codeBucketNotFound,
 		},
 		{
-			name: "error/bucket not found from api",
-			spec: []byte(`{"bucket": "test", "path": "test", "format": "csv"}`),
-			code: codeBucketNotFound,
-			clientBuilder: func() (plugin.Client, error) {
-				return nil, errors.Join(errTestWriteFailed, &googleapi.Error{Code: http.StatusNotFound})
-			},
+			name:         "error/server error",
+			spec:         `{"bucket": "test", "path": "test", "format": "csv"}`,
+			uploadStatus: http.StatusInternalServerError,
+			code:         codeConnectionFailed,
 		},
 		{
-			name: "error/connection failed",
-			spec: []byte(`{"bucket": "test", "path": "test", "format": "csv"}`),
-			code: codeConnectionFailed,
-			clientBuilder: func() (plugin.Client, error) {
-				return nil, errors.Join(errTestWriteFailed, assert.AnError)
-			},
+			name:         "error/spec",
+			spec:         `{null}`,
+			uploadStatus: http.StatusOK,
+			code:         codeInvalidSpec,
 		},
 		{
-			name: "error/spec",
-			spec: []byte(`{null}`),
-			code: codeInvalidSpec,
-			clientBuilder: func() (plugin.Client, error) {
-				return &Client{}, nil
-			},
-		},
-		{
-			name: "error/spec missing bucket",
-			spec: []byte(`{"path": "test", "format": "csv"}`),
-			code: codeInvalidSpec,
-			clientBuilder: func() (plugin.Client, error) {
-				return &Client{}, nil
-			},
+			name:         "error/spec missing bucket",
+			spec:         `{"path": "test", "format": "csv"}`,
+			uploadStatus: http.StatusOK,
+			code:         codeInvalidSpec,
 		},
 	}
 
@@ -92,28 +72,85 @@ func TestConnectionTester(t *testing.T) {
 		tc := cases[idx]
 
 		t.Run(tc.name, func(t *testing.T) {
-			tester := NewConnectionTester(func(_ context.Context, _ zerolog.Logger, specBytes []byte, _ plugin.NewClientOptions) (plugin.Client, error) {
-				s := &spec.Spec{}
-				if err := json.Unmarshal(specBytes, s); err != nil {
-					return nil, err
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodDelete {
+					w.WriteHeader(http.StatusNoContent)
+					return
 				}
-				s.SetDefaults()
-				if err := s.Validate(); err != nil {
-					return nil, err
+				if tc.uploadStatus != http.StatusOK {
+					writeAPIError(w, tc.uploadStatus)
+					return
 				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"bucket": "test", "name": "test-object"}`))
+			}))
+			defer server.Close()
+			t.Setenv("STORAGE_EMULATOR_HOST", strings.TrimPrefix(server.URL, "http://"))
 
-				return tc.clientBuilder()
-			})
-
-			err := tester(context.Background(), zerolog.Nop(), tc.spec)
-			if tc.code == "" {
-				require.NoError(t, err)
-				return
-			}
-
-			var e *plugin.TestConnError
-			require.ErrorAs(t, err, &e)
-			require.Equal(t, tc.code, e.Code)
+			err := NewConnectionTester(New)(context.Background(), zerolog.Nop(), []byte(tc.spec))
+			requireCode(t, err, tc.code)
 		})
 	}
+}
+
+func TestConnectionTesterInvalidServiceAccountKey(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error": "invalid_grant", "error_description": "Invalid grant: account not found"}`))
+	}))
+	defer server.Close()
+
+	specBytes, err := json.Marshal(map[string]any{
+		"bucket":                   "test",
+		"path":                     "test",
+		"format":                   "csv",
+		"service_account_key_json": serviceAccountKeyJSON(t, server.URL),
+	})
+	require.NoError(t, err)
+
+	err = NewConnectionTester(New)(context.Background(), zerolog.Nop(), specBytes)
+	requireCode(t, err, codeAuthFailed)
+}
+
+func requireCode(t *testing.T, err error, code string) {
+	t.Helper()
+
+	if code == "" {
+		require.NoError(t, err)
+		return
+	}
+
+	var e *plugin.TestConnError
+	require.ErrorAs(t, err, &e)
+	require.Equal(t, code, e.Code)
+}
+
+func writeAPIError(w http.ResponseWriter, status int) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = fmt.Fprintf(w, `{"error": {"code": %d, "message": "test error"}}`, status)
+}
+
+func serviceAccountKeyJSON(t *testing.T, tokenURL string) string {
+	t.Helper()
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	privateKey := pem.EncodeToMemory(&pem.Block{
+		Type:  "PRIVATE KEY",
+		Bytes: x509.MarshalPKCS1PrivateKey(key),
+	})
+
+	keyJSON, err := json.Marshal(map[string]string{
+		"type":         "service_account",
+		"project_id":   "test-project",
+		"client_email": "test@test-project.iam.gserviceaccount.com",
+		"private_key":  string(privateKey),
+		"token_uri":    tokenURL,
+	})
+	require.NoError(t, err)
+
+	return string(keyJSON)
 }

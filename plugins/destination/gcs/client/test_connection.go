@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net/http"
 
-	"cloud.google.com/go/storage"
+	"cloud.google.com/go/auth"
 	"github.com/cloudquery/plugin-sdk/v4/plugin"
 	"github.com/google/uuid"
 	"github.com/rs/zerolog"
@@ -49,8 +49,9 @@ func NewConnectionTester(createClientFn NewClientFn) plugin.ConnectionTester {
 }
 
 func bucketAccessErrorCode(err error) string {
-	if errors.Is(err, storage.ErrBucketNotExist) {
-		return codeBucketNotFound
+	var authErr *auth.Error
+	if errors.As(err, &authErr) {
+		return codeAuthFailed
 	}
 
 	var apiErr *googleapi.Error
