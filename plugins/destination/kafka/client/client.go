@@ -55,6 +55,38 @@ func createTLSConfiguration(userSpec *spec.Spec) (*tls.Config, error) {
 	return t, nil
 }
 
+func newSaramaConfig(userSpec *spec.Spec, logger zerolog.Logger) (*sarama.Config, error) {
+	conf := sarama.NewConfig()
+	conf.Metadata.Retry.Backoff = time.Millisecond * 500
+	conf.Producer.Retry.Max = 1
+	conf.Producer.RequiredAcks = sarama.WaitForAll
+	conf.Producer.Return.Successes = true
+	conf.Metadata.Full = true
+	conf.Version = sarama.V2_0_0_0
+	conf.ClientID = `cwc|1c04a227-aef8-47a9-9353-e20bbb6a9616|cq-destination-kafka|` + internalPlugin.Version
+
+	if userSpec.TlsDetails.IsEnabled() {
+		if userSpec.InsecureSkipTLSVerify {
+			logger.Warn().Msg("insecure_skip_tls_verify is set: the Kafka broker certificate will not be verified")
+		}
+		tlsConfig, err := createTLSConfiguration(userSpec)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create TLS configuration: %w", err)
+		}
+
+		conf.Net.TLS.Enable = true
+		conf.Net.TLS.Config = tlsConfig
+	}
+	if userSpec.SASLUsername != "" {
+		conf.Net.SASL.Enable = true
+		conf.Net.SASL.User = userSpec.SASLUsername
+		conf.Net.SASL.Password = userSpec.SASLPassword
+		conf.Net.SASL.Handshake = true
+	}
+
+	return conf, nil
+}
+
 func New(_ context.Context, logger zerolog.Logger, s []byte, opts plugin.NewClientOptions) (plugin.Client, error) {
 	c := &Client{
 		logger: logger.With().Str("module", "dest-kafka").Logger(),
@@ -85,33 +117,9 @@ func New(_ context.Context, logger zerolog.Logger, s []byte, opts plugin.NewClie
 		sarama.Logger = NewSaramaLoggerAdapter(logger)
 	}
 
-	c.conf = sarama.NewConfig()
-	c.conf.Metadata.Retry.Backoff = time.Millisecond * 500
-	c.conf.Producer.Retry.Max = 1
-	c.conf.Producer.RequiredAcks = sarama.WaitForAll
-	c.conf.Producer.Return.Successes = true
-	c.conf.Metadata.Full = true
-	c.conf.Version = sarama.V2_0_0_0
-	c.conf.Metadata.Full = true
-	c.conf.ClientID = `cwc|1c04a227-aef8-47a9-9353-e20bbb6a9616|cq-destination-kafka|` + internalPlugin.Version
-	var tlsConfig *tls.Config
-	if c.spec.TlsDetails.IsEnabled() {
-		if c.spec.InsecureSkipTLSVerify {
-			c.logger.Warn().Msg("insecure_skip_tls_verify is set: the Kafka broker certificate will not be verified")
-		}
-		tlsConfig, err = createTLSConfiguration(c.spec)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create TLS configuration: %w", err)
-		}
-
-		c.conf.Net.TLS.Enable = true
-		c.conf.Net.TLS.Config = tlsConfig
-	}
-	if c.spec.SASLUsername != "" {
-		c.conf.Net.SASL.Enable = true
-		c.conf.Net.SASL.User = c.spec.SASLUsername
-		c.conf.Net.SASL.Password = c.spec.SASLPassword
-		c.conf.Net.SASL.Handshake = true
+	c.conf, err = newSaramaConfig(c.spec, c.logger)
+	if err != nil {
+		return nil, err
 	}
 
 	c.producer, err = sarama.NewSyncProducer(c.spec.Brokers, c.conf)
