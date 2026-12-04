@@ -41,10 +41,10 @@ func New(ctx context.Context, logger zerolog.Logger, spec []byte, opts plugin.Ne
 		return c, nil
 	}
 	if err := json.Unmarshal(spec, &c.spec); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal gremlin spec: %w", err)
+		return nil, fmt.Errorf("%w: failed to unmarshal gremlin spec: %w", errInvalidSpec, err)
 	}
 	if err := c.spec.Validate(); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", errInvalidSpec, err)
 	}
 	c.spec.SetDefaults()
 
@@ -124,11 +124,11 @@ func (c *Client) getAuthInfo(ctx context.Context, baseURL string) (gremlingo.Aut
 
 		cfg, err := config.LoadDefaultConfig(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("unable to load AWS SDK config: %w", err)
+			return nil, fmt.Errorf("%w: unable to load AWS SDK config: %w", errUnauthorized, err)
 		}
 		cr, err := cfg.Credentials.Retrieve(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("unable to retrieve AWS credentials: %w", err)
+			return nil, fmt.Errorf("%w: unable to retrieve AWS credentials: %w", errUnauthorized, err)
 		}
 		signer := v4.NewSigner()
 
