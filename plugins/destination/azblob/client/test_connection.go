@@ -39,7 +39,7 @@ func NewConnectionTester(createClientFn NewClientFn) plugin.ConnectionTester {
 
 		switch {
 		case errors.Is(err, errCredentialFailed):
-			return plugin.NewTestConnError(credentialErrorCode(err), err)
+			return plugin.NewTestConnError(codeAuthFailed, err)
 		case errors.Is(err, errStorageClientFailed), errors.Is(err, errTestWriteFailed):
 			return plugin.NewTestConnError(connectionErrorCode(err), err)
 		default:
@@ -48,31 +48,15 @@ func NewConnectionTester(createClientFn NewClientFn) plugin.ConnectionTester {
 	}
 }
 
-func credentialErrorCode(err error) string {
-	if code, ok := networkErrorCode(err); ok {
-		return code
-	}
-
-	return codeAuthFailed
-}
-
-func networkErrorCode(err error) (string, bool) {
+func connectionErrorCode(err error) string {
 	var dnsErr *net.DNSError
 	if errors.As(err, &dnsErr) {
-		return codeDNSFailed, true
+		return codeDNSFailed
 	}
 
 	var netErr net.Error
 	if errors.As(err, &netErr) {
-		return codeConnectionFailed, true
-	}
-
-	return "", false
-}
-
-func connectionErrorCode(err error) string {
-	if code, ok := networkErrorCode(err); ok {
-		return code
+		return codeConnectionFailed
 	}
 
 	var authErr *azidentity.AuthenticationFailedError

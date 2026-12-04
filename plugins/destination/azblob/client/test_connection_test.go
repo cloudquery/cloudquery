@@ -76,22 +76,6 @@ func TestConnectionTester(t *testing.T) {
 			},
 		},
 		{
-			name:         "login endpoint does not resolve",
-			spec:         validSpec,
-			expectedCode: codeDNSFailed,
-			clientBuilder: func() (plugin.Client, error) {
-				return nil, fmt.Errorf("%w: %w", errCredentialFailed, &net.DNSError{Name: "login.microsoftonline.com", IsNotFound: true})
-			},
-		},
-		{
-			name:         "login endpoint unreachable",
-			spec:         validSpec,
-			expectedCode: codeConnectionFailed,
-			clientBuilder: func() (plugin.Client, error) {
-				return nil, fmt.Errorf("%w: %w", errCredentialFailed, &url.Error{Op: "Post", URL: "https://login.microsoftonline.com", Err: errors.New("connection refused")})
-			},
-		},
-		{
 			name:         "unknown storage account",
 			spec:         validSpec,
 			expectedCode: codeDNSFailed,
@@ -179,24 +163,24 @@ func (f fakeCredential) GetToken(context.Context, policy.TokenRequestOptions) (a
 
 func TestConnectionTesterCredentialErrors(t *testing.T) {
 	cases := []struct {
-		name         string
-		err          error
-		expectedCode string
+		name     string
+		chainErr error
 	}{
 		{
-			name:         "no credential in the chain",
-			err:          azidentity.NewCredentialUnavailableError("DefaultAzureCredential: failed to acquire a token"),
-			expectedCode: codeAuthFailed,
+			name:     "no credential in the chain",
+			chainErr: azidentity.NewCredentialUnavailableError("fake credential is unavailable"),
 		},
 		{
-			name:         "rejected credential",
-			err:          &azidentity.AuthenticationFailedError{},
-			expectedCode: codeAuthFailed,
+			name:     "credential rejected by the login endpoint",
+			chainErr: &azidentity.AuthenticationFailedError{},
 		},
 		{
-			name:         "login endpoint does not resolve",
-			err:          &net.DNSError{Name: "login.microsoftonline.com", IsNotFound: true},
-			expectedCode: codeDNSFailed,
+			name:     "login endpoint does not resolve",
+			chainErr: &net.DNSError{Name: "login.microsoftonline.com", IsNotFound: true},
+		},
+		{
+			name:     "login endpoint refuses the connection",
+			chainErr: &url.Error{Op: "Post", URL: "https://login.microsoftonline.com", Err: errors.New("connection refused")},
 		},
 	}
 
@@ -205,14 +189,14 @@ func TestConnectionTesterCredentialErrors(t *testing.T) {
 			original := newCredential
 			t.Cleanup(func() { newCredential = original })
 			newCredential = func() (azcore.TokenCredential, error) {
-				return fakeCredential{err: tc.err}, nil
+				return azidentity.NewChainedTokenCredential([]azcore.TokenCredential{fakeCredential{err: tc.chainErr}}, nil)
 			}
 
 			err := NewConnectionTester(New)(context.Background(), zerolog.Nop(), []byte(validSpec))
 
 			var connErr *plugin.TestConnError
 			require.ErrorAs(t, err, &connErr)
-			require.Equal(t, tc.expectedCode, connErr.Code)
+			require.Equal(t, codeAuthFailed, connErr.Code)
 		})
 	}
 }
