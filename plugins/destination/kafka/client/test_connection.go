@@ -105,7 +105,7 @@ func dialKafka(ctx context.Context, newKafkaClient newKafkaClientFn, brokers []s
 
 func classifyConnectionError(err error) error {
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-		return plugin.NewTestConnError(codeTimeout, fmt.Errorf("timed out while connecting to the Kafka brokers: %w", err))
+		return plugin.NewTestConnError(codeTimeout, fmt.Errorf("stopped while connecting to the Kafka brokers: %w", err))
 	}
 
 	if saslErrorCode(err) {
@@ -122,7 +122,7 @@ func classifyConnectionError(err error) error {
 	}
 
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		return plugin.NewTestConnError(codeUnreachable, fmt.Errorf("the broker closed the connection, check whether it expects TLS: %w", err))
+		return plugin.NewTestConnError(codeUnreachable, fmt.Errorf("the broker closed the connection, check whether it expects TLS or SASL: %w", err))
 	}
 
 	var opErr *net.OpError
