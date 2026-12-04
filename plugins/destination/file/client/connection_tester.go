@@ -2,7 +2,6 @@ package client
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,7 +9,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/cloudquery/cloudquery/plugins/destination/file/v5/client/spec"
 	"github.com/cloudquery/plugin-sdk/v4/plugin"
 	"github.com/google/uuid"
 	"github.com/rs/zerolog"
@@ -18,17 +16,21 @@ import (
 
 const connectionTestTable = "cq_test_connection"
 
-func ConnectionTester(_ context.Context, _ zerolog.Logger, specBytes []byte) error {
-	var s spec.Spec
-	if err := json.Unmarshal(specBytes, &s); err != nil {
-		return plugin.NewTestConnError("INVALID_SPEC", fmt.Errorf("failed to unmarshal spec: %w", err))
-	}
-	if err := s.Validate(); err != nil {
+func ConnectionTester(ctx context.Context, logger zerolog.Logger, specBytes []byte) error {
+	pluginClient, err := New(ctx, logger, specBytes, plugin.NewClientOptions{NoConnection: true})
+	if err != nil {
 		return plugin.NewTestConnError("INVALID_SPEC", err)
 	}
-	s.SetDefaults()
+	defer func() {
+		_ = pluginClient.Close(ctx)
+	}()
 
-	filePath, err := s.ReplacePathVariables(connectionTestTable, uuid.NewString(), time.Now().UTC())
+	c, ok := pluginClient.(*Client)
+	if !ok || c.spec == nil {
+		return plugin.NewTestConnError("INVALID_SPEC", errors.New("`path` must be set"))
+	}
+
+	filePath, err := c.spec.ReplacePathVariables(connectionTestTable, uuid.NewString(), time.Now().UTC())
 	if err != nil {
 		return plugin.NewTestConnError("INVALID_CONFIG", err)
 	}
@@ -38,11 +40,11 @@ func ConnectionTester(_ context.Context, _ zerolog.Logger, specBytes []byte) err
 	if err != nil {
 		return err
 	}
+	defer removeCreatedDirs(dir, existing)
 
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return pathError("failed to create directory", dir, err)
 	}
-	defer removeCreatedDirs(dir, existing)
 
 	return checkWritable(dir)
 }

@@ -40,6 +40,11 @@ func TestConnectionTester(t *testing.T) {
 			wantCode:  "INVALID_SPEC",
 		},
 		{
+			name:      "should return an error for an empty spec",
+			specBytes: []byte("null"),
+			wantCode:  "INVALID_SPEC",
+		},
+		{
 			name:      "should return an error for a missing path",
 			specBytes: marshalSpec(t, &spec.Spec{}),
 			wantCode:  "INVALID_SPEC",
