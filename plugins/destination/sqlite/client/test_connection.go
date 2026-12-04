@@ -38,7 +38,7 @@ func TestConnection(ctx context.Context, _ zerolog.Logger, specBytes []byte) err
 
 	path := databasePath(s.ConnectionString)
 	if path == "" {
-		return testOpen(ctx, s.ConnectionString)
+		return testOpen(ctx, s.ConnectionString, path)
 	}
 
 	if err := checkDirectory(filepath.Dir(path)); err != nil {
@@ -48,7 +48,7 @@ func TestConnection(ctx context.Context, _ zerolog.Logger, specBytes []byte) err
 	_, statErr := os.Stat(path)
 	createsFile := errors.Is(statErr, fs.ErrNotExist)
 
-	if err := testOpen(ctx, s.ConnectionString); err != nil {
+	if err := testOpen(ctx, s.ConnectionString, path); err != nil {
 		return err
 	}
 
@@ -58,29 +58,29 @@ func TestConnection(ctx context.Context, _ zerolog.Logger, specBytes []byte) err
 	return nil
 }
 
-func testOpen(ctx context.Context, connectionString string) error {
+func testOpen(ctx context.Context, connectionString, path string) error {
 	db, err := sql.Open("sqlite3", connectionString)
 	if err != nil {
-		return classify(err)
+		return classify(err, path)
 	}
 	defer db.Close()
 
 	if err := db.PingContext(ctx); err != nil {
-		return classify(err)
+		return classify(err, path)
 	}
-	return testWrite(ctx, db)
+	return testWrite(ctx, db, path)
 }
 
-func testWrite(ctx context.Context, db *sql.DB) error {
+func testWrite(ctx context.Context, db *sql.DB, path string) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return classify(err)
+		return classify(err, path)
 	}
 	defer func() { _ = tx.Rollback() }()
 
 	table := "cq_test_connection_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("CREATE TABLE %q (id INTEGER)", table)); err != nil {
-		return classify(err)
+		return classify(err, path)
 	}
 	return nil
 }
@@ -106,13 +106,15 @@ func removeEmptyFile(path string) {
 	}
 }
 
-func classify(err error) error {
+func classify(err error, path string) error {
 	var sqliteErr sqlite3.Error
 	if errors.As(err, &sqliteErr) {
 		switch sqliteErr.Code {
 		case sqlite3.ErrNotADB:
 			return plugin.NewTestConnError(codeInvalidDatabase, err)
-		case sqlite3.ErrPerm, sqlite3.ErrReadonly, sqlite3.ErrAuth, sqlite3.ErrCantOpen:
+		case sqlite3.ErrCantOpen:
+			return plugin.NewTestConnError(codePermissionDenied, fmt.Errorf("cannot open or create database file %q", path))
+		case sqlite3.ErrPerm, sqlite3.ErrReadonly, sqlite3.ErrAuth:
 			return plugin.NewTestConnError(codePermissionDenied, err)
 		}
 	}
