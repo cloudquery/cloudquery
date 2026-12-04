@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -14,6 +15,12 @@ import (
 	"github.com/cloudquery/plugin-sdk/v4/plugin"
 	"github.com/cloudquery/plugin-sdk/v4/writers/streamingbatchwriter"
 	"github.com/rs/zerolog"
+)
+
+var (
+	errCredentialFailed    = errors.New("failed to create Azure credential")
+	errStorageClientFailed = errors.New("failed to create Azure storage client")
+	errTestWriteFailed     = errors.New("failed to write test file to Azure")
 )
 
 type Client struct {
@@ -58,16 +65,16 @@ func New(ctx context.Context, logger zerolog.Logger, s []byte, opts plugin.NewCl
 
 	cred, err := azidentity.NewDefaultAzureCredential(nil)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create Azure credential: %w", err)
+		return nil, errors.Join(errCredentialFailed, err)
 	}
 	c.storageClient, err = azblob.NewClient("https://"+c.spec.StorageAccount+".blob.core.windows.net", cred, nil)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create Azure storage client: %w", err)
+		return nil, errors.Join(errStorageClientFailed, err)
 	}
 
 	_, err = c.storageClient.UploadStream(ctx, c.spec.Container, "cq-test-file", strings.NewReader(""), nil)
 	if err != nil {
-		return nil, fmt.Errorf("failed to write test file to Azure: %w", err)
+		return nil, errors.Join(errTestWriteFailed, err)
 	}
 
 	c.writer, err = streamingbatchwriter.New(c,
