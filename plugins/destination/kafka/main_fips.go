@@ -24,6 +24,7 @@ func main() {
 		plugin.WithKind(internalPlugin.Kind),
 		plugin.WithTeam(internalPlugin.Team),
 		plugin.WithJSONSchema(spec.JSONSchema),
+		plugin.WithConnectionTester(client.TestConnection),
 	)
 	if err := serve.Plugin(p).Serve(context.Background()); err != nil {
 		log.Fatal(err)
