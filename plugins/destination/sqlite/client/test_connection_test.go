@@ -1,0 +1,157 @@
+package client
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+
+	"github.com/cloudquery/plugin-sdk/v4/plugin"
+	"github.com/rs/zerolog"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestTestConnection(t *testing.T) {
+	dir := t.TempDir()
+
+	existingDB := filepath.Join(dir, "existing.db")
+	require.NoError(t, createDatabase(t, existingDB))
+
+	notADB := filepath.Join(dir, "not-a-database.db")
+	require.NoError(t, os.WriteFile(notADB, []byte("this is not a sqlite database"), 0644))
+
+	readOnlyDir := filepath.Join(dir, "read-only")
+	require.NoError(t, os.Mkdir(readOnlyDir, 0500))
+
+	tests := []struct {
+		name      string
+		skip      bool
+		specBytes []byte
+		wantCode  string
+	}{
+		{
+			name:      "invalid spec",
+			specBytes: []byte("invalid"),
+			wantCode:  codeInvalidSpec,
+		},
+		{
+			name:      "missing connection string",
+			specBytes: marshalSpec(t, &Spec{}),
+			wantCode:  codeInvalidSpec,
+		},
+		{
+			name:      "in-memory database",
+			specBytes: marshalSpec(t, &Spec{ConnectionString: ":memory:"}),
+		},
+		{
+			name:      "existing database",
+			specBytes: marshalSpec(t, &Spec{ConnectionString: existingDB}),
+		},
+		{
+			name:      "new database in an existing directory",
+			specBytes: marshalSpec(t, &Spec{ConnectionString: filepath.Join(dir, "new.db")}),
+		},
+		{
+			name:      "connection string with parameters",
+			specBytes: marshalSpec(t, &Spec{ConnectionString: "file:" + existingDB + "?cache=shared"}),
+		},
+		{
+			name:      "missing directory",
+			specBytes: marshalSpec(t, &Spec{ConnectionString: filepath.Join(dir, "missing", "db.sql")}),
+			wantCode:  codePathNotFound,
+		},
+		{
+			name:      "file that is not a database",
+			specBytes: marshalSpec(t, &Spec{ConnectionString: notADB}),
+			wantCode:  codeInvalidDatabase,
+		},
+		{
+			name:      "directory without write permission",
+			skip:      runtime.GOOS == "windows" || os.Getuid() == 0,
+			specBytes: marshalSpec(t, &Spec{ConnectionString: filepath.Join(readOnlyDir, "db.sql")}),
+			wantCode:  codePermissionDenied,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.skip {
+				t.Skip("not supported on this platform")
+			}
+			p := plugin.NewPlugin("sqlite", "development", New, plugin.WithConnectionTester(TestConnection))
+			err := p.TestConnection(context.Background(), zerolog.Nop(), tt.specBytes)
+			if tt.wantCode == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			var connErr *plugin.TestConnError
+			require.True(t, errors.As(err, &connErr))
+			assert.Equal(t, tt.wantCode, connErr.Code)
+		})
+	}
+}
+
+func TestTestConnectionLeavesNoFileBehind(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "new.db")
+	err := TestConnection(context.Background(), zerolog.Nop(), marshalSpec(t, &Spec{ConnectionString: path}))
+	require.NoError(t, err)
+	assert.NoFileExists(t, path)
+}
+
+func TestTestConnectionKeepsExistingDatabaseUnchanged(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "existing.db")
+	require.NoError(t, createDatabase(t, path))
+	before, err := os.ReadFile(path)
+	require.NoError(t, err)
+
+	require.NoError(t, TestConnection(context.Background(), zerolog.Nop(), marshalSpec(t, &Spec{ConnectionString: path})))
+
+	after, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+}
+
+func TestDatabasePath(t *testing.T) {
+	for _, tt := range []struct {
+		connectionString string
+		want             string
+	}{
+		{connectionString: "./mydb.sql", want: "./mydb.sql"},
+		{connectionString: "file:./mydb.sql", want: "./mydb.sql"},
+		{connectionString: "file:./mydb.sql?cache=shared&mode=rwc", want: "./mydb.sql"},
+		{connectionString: ":memory:", want: ""},
+		{connectionString: "file::memory:", want: ""},
+		{connectionString: "file::memory:?cache=shared", want: ""},
+		{connectionString: "file:/missing/db.sql?mode=memory&cache=shared", want: ""},
+		{connectionString: "file:./mydb.sql?mode=ro", want: "./mydb.sql"},
+	} {
+		t.Run(tt.connectionString, func(t *testing.T) {
+			assert.Equal(t, tt.want, databasePath(tt.connectionString))
+		})
+	}
+}
+
+func createDatabase(t *testing.T, path string) error {
+	t.Helper()
+	specBytes := marshalSpec(t, &Spec{ConnectionString: path})
+	c, err := New(context.Background(), zerolog.Nop(), specBytes, plugin.NewClientOptions{})
+	if err != nil {
+		return err
+	}
+	if _, err := c.(*Client).db.Exec("CREATE TABLE IF NOT EXISTS existing (id INTEGER)"); err != nil {
+		return err
+	}
+	return c.Close(context.Background())
+}
+
+func marshalSpec(t *testing.T, s *Spec) []byte {
+	t.Helper()
+	b, err := json.Marshal(s)
+	require.NoError(t, err)
+	return b
+}
