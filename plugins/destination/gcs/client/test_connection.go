@@ -3,9 +3,12 @@ package client
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
+	"net/url"
 
 	"cloud.google.com/go/auth"
+	"cloud.google.com/go/compute/metadata"
 	"github.com/cloudquery/plugin-sdk/v4/plugin"
 	"github.com/google/uuid"
 	"github.com/rs/zerolog"
@@ -49,11 +52,6 @@ func NewConnectionTester(createClientFn NewClientFn) plugin.ConnectionTester {
 }
 
 func bucketAccessErrorCode(err error) string {
-	var authErr *auth.Error
-	if errors.As(err, &authErr) && !authErr.Temporary() {
-		return codeAuthFailed
-	}
-
 	var apiErr *googleapi.Error
 	if errors.As(err, &apiErr) {
 		switch apiErr.Code {
@@ -62,7 +60,33 @@ func bucketAccessErrorCode(err error) string {
 		case http.StatusNotFound:
 			return codeBucketNotFound
 		}
+
+		return codeConnectionFailed
+	}
+
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) && isCredentialsError(urlErr.Err) {
+		return codeAuthFailed
 	}
 
 	return codeConnectionFailed
+}
+
+func isCredentialsError(err error) bool {
+	var authErr *auth.Error
+	if errors.As(err, &authErr) {
+		return !authErr.Temporary()
+	}
+
+	var metadataErr *metadata.Error
+	if errors.As(err, &metadataErr) {
+		return metadataErr.Code < http.StatusInternalServerError
+	}
+
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return false
+	}
+
+	return !errors.Is(err, context.Canceled)
 }

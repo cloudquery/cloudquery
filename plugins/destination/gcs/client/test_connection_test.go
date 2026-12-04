@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -146,6 +148,89 @@ func TestConnectionTesterTokenFailure(t *testing.T) {
 			requireCode(t, err, tc.code)
 		})
 	}
+}
+
+func TestConnectionTesterApplicationDefaultCredentials(t *testing.T) {
+	cases := []struct {
+		name        string
+		credentials func(t *testing.T, serverURL string) string
+		tokenStatus int
+		code        string
+	}{
+		{
+			name:        "external account with a rejected subject token",
+			credentials: externalAccountCredentials,
+			tokenStatus: http.StatusBadRequest,
+			code:        codeAuthFailed,
+		},
+		{
+			name:        "metadata server denying the token",
+			credentials: nil,
+			tokenStatus: http.StatusForbidden,
+			code:        codeAuthFailed,
+		},
+		{
+			name:        "metadata server unavailable",
+			credentials: nil,
+			tokenStatus: http.StatusInternalServerError,
+			code:        codeConnectionFailed,
+		},
+	}
+
+	for idx := range cases {
+		tc := cases[idx]
+
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Metadata-Flavor", "Google")
+				if strings.HasSuffix(r.URL.Path, "/service-accounts/") {
+					_, _ = w.Write([]byte("default/\n"))
+					return
+				}
+				w.WriteHeader(tc.tokenStatus)
+				_, _ = w.Write([]byte(`{"error": "invalid_request"}`))
+			}))
+			defer server.Close()
+
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("CLOUDSDK_CONFIG", t.TempDir())
+			t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "")
+			t.Setenv("GCE_METADATA_HOST", "")
+			if tc.credentials == nil {
+				t.Setenv("GCE_METADATA_HOST", server.Listener.Addr().String())
+			} else {
+				t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", tc.credentials(t, server.URL))
+			}
+
+			specBytes, err := json.Marshal(map[string]any{"bucket": "test", "path": "test", "format": "csv"})
+			require.NoError(t, err)
+
+			err = NewConnectionTester(New)(context.Background(), zerolog.Nop(), specBytes)
+			requireCode(t, err, tc.code)
+		})
+	}
+}
+
+func externalAccountCredentials(t *testing.T, serverURL string) string {
+	t.Helper()
+
+	dir := t.TempDir()
+	subjectTokenPath := filepath.Join(dir, "subject-token")
+	require.NoError(t, os.WriteFile(subjectTokenPath, []byte("subject-token"), 0o600))
+
+	credentials, err := json.Marshal(map[string]any{
+		"type":               "external_account",
+		"audience":           "//iam.googleapis.com/projects/1/locations/global/workloadIdentityPools/pool/providers/provider",
+		"subject_token_type": "urn:ietf:params:oauth:token-type:jwt",
+		"token_url":          serverURL + "/token",
+		"credential_source":  map[string]any{"file": subjectTokenPath},
+	})
+	require.NoError(t, err)
+
+	path := filepath.Join(dir, "credentials.json")
+	require.NoError(t, os.WriteFile(path, credentials, 0o600))
+
+	return path
 }
 
 func requireCode(t *testing.T, err error, code string) {
