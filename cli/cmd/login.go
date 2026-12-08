@@ -219,9 +219,9 @@ func (s loginSession) callbackHandler(onToken func(token, loginServer string)) h
 	}
 }
 
-const minLoginCodePlatformVersion = "v2.147.1"
+const minLoginCodePlatformAPIVersion = "v2.39.0"
 
-const upgradeLoginServerHint = "The login page does not support one-time login codes yet. If you sign in to a self-hosted CloudQuery Platform, upgrade it to " + minLoginCodePlatformVersion + " or later, or use an older CLI version."
+const upgradeLoginServerHint = "The login page does not support one-time login codes yet. If you sign in to a self-hosted CloudQuery Platform, upgrade its API to " + minLoginCodePlatformAPIVersion + " or later, or use an older CLI version."
 
 var loginCodePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
