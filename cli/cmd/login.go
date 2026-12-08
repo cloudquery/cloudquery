@@ -219,7 +219,7 @@ func (s loginSession) callbackHandler(onToken func(token, loginServer string)) h
 	}
 }
 
-const minLoginCodePlatformVersion = "v2.146.0"
+const minLoginCodePlatformVersion = "v2.147.1"
 
 const upgradeLoginServerHint = "The login page does not support one-time login codes yet. If you sign in to a self-hosted CloudQuery Platform, upgrade it to " + minLoginCodePlatformVersion + " or later, or use an older CLI version."
 
