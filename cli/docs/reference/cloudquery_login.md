@@ -28,7 +28,7 @@ cloudquery login
 # Log in to a specific team
 cloudquery login --team my-team
 
-# Log in directly to a CloudQuery Platform tenant
+# Log in to a CloudQuery Platform tenant
 cloudquery login --host my-tenant.mycloudquery.com
 
 ```
@@ -37,7 +37,7 @@ cloudquery login --host my-tenant.mycloudquery.com
 
 ```
   -h, --help          help for login
-      --host string   CloudQuery Platform tenant host to log in to directly, e.g. 'acme.mycloudquery.com', skipping the email-based routing
+      --host string   CloudQuery Platform tenant host to log in to, e.g. 'acme.mycloudquery.com'. Required to log in to a CloudQuery Platform tenant
   -t, --team string   Team to login to. Specify the team name, e.g. 'my-team' (not the display name)
 ```
 
