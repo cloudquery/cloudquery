@@ -30,7 +30,7 @@ jobs:
   plugins-destination-snowflake:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.any_changed != 'false' }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     name: "plugins/destination/snowflake"
     runs-on: ubuntu-latest
     environment: snowflake-tests
