@@ -90,7 +90,6 @@ jobs:
         env:
           CQ_SNOWFLAKE_TEST: ${{ vars.CQ_SNOWFLAKE_TEST }}
           SNOW_ACCOUNT: ${{ secrets.SNOW_ACCOUNT }}
-          SNOW_USER: ${{ secrets.SNOW_USER }}
           SNOW_DATABASE: ${{ secrets.SNOW_DATABASE }}
           SNOW_SCHEMA: ${{ secrets.SNOW_SCHEMA }}
           SNOW_WAREHOUSE: ${{ secrets.SNOW_WAREHOUSE }}

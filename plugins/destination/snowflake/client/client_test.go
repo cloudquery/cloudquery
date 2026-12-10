@@ -35,7 +35,6 @@ func snowflakeTestDSN(t *testing.T) string {
 
 	cfg := &gosnowflake.Config{
 		Account:   requireSnowflakeEnv(t, "SNOW_ACCOUNT"),
-		User:      requireSnowflakeEnv(t, "SNOW_USER"),
 		Database:  requireSnowflakeEnv(t, "SNOW_DATABASE"),
 		Schema:    requireSnowflakeEnv(t, "SNOW_SCHEMA"),
 		Warehouse: requireSnowflakeEnv(t, "SNOW_WAREHOUSE"),
@@ -46,6 +45,7 @@ func snowflakeTestDSN(t *testing.T) string {
 		cfg.TokenFilePath = tokenFile
 	} else {
 		cfg.Authenticator = gosnowflake.AuthTypeJwt
+		cfg.User = requireSnowflakeEnv(t, "SNOW_USER")
 		cfg.PrivateKey = parseSnowflakePrivateKey(t, requireSnowflakeEnv(t, "SNOW_PRIVATE_KEY"))
 	}
 	// Some accounts encode the region in the account identifier, where also setting Region conflicts.
