@@ -46,7 +46,6 @@ jobs:
           subscription-id: ${{ secrets.AZURE_INTEGRATION_TESTS_SUBSCRIPTION_ID }}
       - name: Generate Coverage Report
         env:
-          SNOW_TEST_DSN: ${{ secrets.SNOW_TEST_DSN }}
           CLOUDQUERY_API_KEY: ${{ secrets.CLOUDQUERY_API_KEY }}
         run: |
           ./scripts/test-coverage.sh
