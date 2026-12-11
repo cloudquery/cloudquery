@@ -30,24 +30,23 @@ import (
 func snowflakeTestDSN(t *testing.T) string {
 	t.Helper()
 	if os.Getenv("CQ_SNOWFLAKE_TEST") == "" {
-		t.Skip("Snowflake tests are disabled by default; set CQ_SNOWFLAKE_TEST=1 (and the SNOW_* secrets) to enable them")
+		t.Skip("Snowflake tests are disabled by default; set CQ_SNOWFLAKE_TEST=1 (and the SNOW_* variables) to enable them")
 	}
 
-	account := requireSnowflakeEnv(t, "SNOW_ACCOUNT")
-	user := requireSnowflakeEnv(t, "SNOW_USER")
-	privateKeyPEM := requireSnowflakeEnv(t, "SNOW_PRIVATE_KEY")
-	database := requireSnowflakeEnv(t, "SNOW_DATABASE")
-	schemaName := requireSnowflakeEnv(t, "SNOW_SCHEMA")
-	warehouse := requireSnowflakeEnv(t, "SNOW_WAREHOUSE")
-
 	cfg := &gosnowflake.Config{
-		Account:       account,
-		User:          user,
-		Database:      database,
-		Schema:        schemaName,
-		Warehouse:     warehouse,
-		Authenticator: gosnowflake.AuthTypeJwt,
-		PrivateKey:    parseSnowflakePrivateKey(t, privateKeyPEM),
+		Account:   requireSnowflakeEnv(t, "SNOW_ACCOUNT"),
+		Database:  requireSnowflakeEnv(t, "SNOW_DATABASE"),
+		Schema:    requireSnowflakeEnv(t, "SNOW_SCHEMA"),
+		Warehouse: requireSnowflakeEnv(t, "SNOW_WAREHOUSE"),
+	}
+	if tokenFile := os.Getenv("SNOW_OIDC_TOKEN_FILE"); tokenFile != "" {
+		cfg.Authenticator = gosnowflake.AuthTypeWorkloadIdentityFederation
+		cfg.WorkloadIdentityProvider = "OIDC"
+		cfg.TokenFilePath = tokenFile
+	} else {
+		cfg.Authenticator = gosnowflake.AuthTypeJwt
+		cfg.User = requireSnowflakeEnv(t, "SNOW_USER")
+		cfg.PrivateKey = parseSnowflakePrivateKey(t, requireSnowflakeEnv(t, "SNOW_PRIVATE_KEY"))
 	}
 	// Some accounts encode the region in the account identifier, where also setting Region conflicts.
 	if region := os.Getenv("SNOW_REGION"); region != "" {
