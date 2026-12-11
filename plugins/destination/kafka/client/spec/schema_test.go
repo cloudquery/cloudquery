@@ -91,6 +91,33 @@ func TestSpecJSONSchema(t *testing.T) {
 			Name: "deprecated enforce_tls_verification:true",
 			Spec: `{"format": "csv", "brokers": ["abc"], "enforce_tls_verification": true}`,
 		},
+		{
+			Name: "tls_details enabled without files",
+			Spec: `{"format": "csv", "brokers": ["abc"], "tls_details": {"enabled": true}}`,
+		},
+		{
+			Name: "tls_details enabled with ca_file_path",
+			Spec: `{"format": "csv", "brokers": ["abc"], "tls_details": {"enabled": true, "ca_file_path": "/ca.pem"}}`,
+		},
+		{
+			Name: "tls_details with all three files",
+			Spec: `{"format": "csv", "brokers": ["abc"], "tls_details": {"cert_file_path": "/cert.pem", "key_file_path": "/key.pem", "ca_file_path": "/ca.pem"}}`,
+		},
+		{
+			Name: "tls_details cert_file_path without key_file_path",
+			Spec: `{"format": "csv", "brokers": ["abc"], "tls_details": {"cert_file_path": "/cert.pem", "ca_file_path": "/ca.pem"}}`,
+			Err:  true,
+		},
+		{
+			Name: "tls_details key_file_path without cert_file_path",
+			Spec: `{"format": "csv", "brokers": ["abc"], "tls_details": {"key_file_path": "/key.pem", "ca_file_path": "/ca.pem"}}`,
+			Err:  true,
+		},
+		{
+			Name: "tls_details string enabled",
+			Spec: `{"format": "csv", "brokers": ["abc"], "tls_details": {"enabled": "true"}}`,
+			Err:  true,
+		},
 		// sasl_username & sasl_password have to go together
 		{
 			Name: "empty sasl_username with empty sasl_password",
