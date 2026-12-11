@@ -89,7 +89,7 @@ jobs:
           fi
           make test
         env:
-          CQ_SNOWFLAKE_TEST: "1" # TEMPORARY for APO-1978 live test run, revert before merge
+          CQ_SNOWFLAKE_TEST: ${{ vars.CQ_SNOWFLAKE_TEST }}
           SNOW_ACCOUNT: ${{ secrets.SNOW_ACCOUNT }}
           SNOW_DATABASE: ${{ secrets.SNOW_DATABASE }}
           SNOW_SCHEMA: ${{ secrets.SNOW_SCHEMA }}
