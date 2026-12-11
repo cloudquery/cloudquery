@@ -19,7 +19,9 @@ const (
 	createStageIfNotExists      = `create stage if not exists cq_plugin_stage file_format = cq_plugin_json_format;`
 	putFileIntoStage            = `put 'file://%v' @cq_plugin_stage auto_compress=true`
 	copyIntoTable               = `copy into %s from '@cq_plugin_stage' files=('%s.gz') on_error = ABORT_STATEMENT file_format = (format_name = cq_plugin_json_format) match_by_column_name = case_insensitive`
-	mergeIntoTable              = `MERGE INTO %s AS dest USING (SELECT %s FROM @cq_plugin_stage/%s.gz t) AS source ON %s WHEN MATCHED THEN %s WHEN NOT MATCHED THEN %s`
+	// MERGE fails with error 100090 when two source rows match one target row, so keep only the last row
+	// for each primary key in the batch.
+	mergeIntoTable = `MERGE INTO %s AS dest USING (SELECT %s FROM @cq_plugin_stage/%s.gz t QUALIFY ROW_NUMBER() OVER (PARTITION BY %s ORDER BY METADATA$FILE_ROW_NUMBER DESC) = 1) AS source ON %s WHEN MATCHED THEN %s WHEN NOT MATCHED THEN %s`
 )
 
 var (
@@ -106,7 +108,7 @@ func (c *Client) copyIntoTable(ctx context.Context, table *schema.Table, f *os.F
 
 func (c *Client) mergeIntoTable(ctx context.Context, table *schema.Table, f *os.File) error {
 	// https://docs.snowflake.com/en/sql-reference/sql/merge#syntax
-	sql := fmt.Sprintf(mergeIntoTable, sanitizeTable(table.Name), createColumnsList(table), escapePath(filepath.Base(f.Name())), createPrimaryKeyList(table), updateColumnsList(table), insertColumnsList(table))
+	sql := fmt.Sprintf(mergeIntoTable, sanitizeTable(table.Name), createColumnsList(table), escapePath(filepath.Base(f.Name())), stagedPrimaryKeyList(table), createPrimaryKeyList(table), updateColumnsList(table), insertColumnsList(table))
 
 	if _, err := c.db.ExecContext(ctx, sql); err != nil {
 		return fmt.Errorf("failed to merge file into table: %s: %w", sql, err)
@@ -120,9 +122,25 @@ func createColumnsList(table *schema.Table) string {
 	// $1['col1']::TEXT as "COL1", $1['col2']::NUMBER as "COL2", $1['col3']::TIMESTAMP_TZ as "COL3"
 	columns := make([]string, 0, len(table.Columns))
 	for _, col := range table.Columns {
-		columns = append(columns, fmt.Sprintf("$1[%s]::%s as %s", quoteStringLiteral(col.Name), SchemaTypeToSnowflake(col.Type), sanitizeColumn(col.Name)))
+		columns = append(columns, fmt.Sprintf("%s as %s", stagedColumn(col), sanitizeColumn(col.Name)))
 	}
 	return strings.Join(columns, ",")
+}
+
+func stagedPrimaryKeyList(table *schema.Table) string {
+	// creates a string like:
+	// $1['col1']::TEXT, $1['col2']::NUMBER
+	columns := make([]string, 0, len(table.PrimaryKeys()))
+	for _, col := range table.Columns {
+		if col.PrimaryKey {
+			columns = append(columns, stagedColumn(col))
+		}
+	}
+	return strings.Join(columns, ",")
+}
+
+func stagedColumn(col schema.Column) string {
+	return fmt.Sprintf("$1[%s]::%s", quoteStringLiteral(col.Name), SchemaTypeToSnowflake(col.Type))
 }
 
 func createPrimaryKeyList(table *schema.Table) string {

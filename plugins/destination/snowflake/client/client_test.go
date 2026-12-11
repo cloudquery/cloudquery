@@ -107,9 +107,6 @@ func TestPlugin(t *testing.T) {
 		p,
 		plugin.WriterTestSuiteTests{
 			SkipDeleteRecord: true,
-			SkipSpecificWriteTests: plugin.WriteTests{
-				DuplicatePK: true,
-			},
 			SafeMigrations: plugin.SafeMigrations{
 				AddColumn:              true,
 				AddColumnNotNull:       false,
@@ -271,4 +268,58 @@ func TestMigrateMultipleTablesAddColumn(t *testing.T) {
 		require.NotNil(t, table, "table %s missing from information_schema", name)
 		require.NotNil(t, table.Column(strings.ToUpper(addedColumn)), "table %s was never migrated to add %s", name, addedColumn)
 	}
+}
+
+// TestMergeDuplicatePKInBatch covers APO-1978: a batch that repeats a primary key already in the table
+// failed the whole MERGE with error 100090. The last row for the key must win.
+func TestMergeDuplicatePKInBatch(t *testing.T) {
+	t.Parallel()
+	dsn := snowflakeTestDSN(t)
+	ctx := context.Background()
+
+	specBytes, err := json.Marshal(&Spec{ConnectionString: dsn})
+	require.NoError(t, err)
+	pc, err := New(ctx, zerolog.New(zerolog.NewTestWriter(t)).Level(zerolog.WarnLevel), specBytes, plugin.NewClientOptions{})
+	require.NoError(t, err)
+	c := pc.(*Client)
+	t.Cleanup(func() { require.NoError(t, c.Close(ctx)) })
+
+	table := &schema.Table{
+		Name: "cq_test_merge_duplicate_pk_" + strings.ReplaceAll(uuid.NewString(), "-", ""),
+		Columns: []schema.Column{
+			{Name: "account_id", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+			{Name: "arn", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+			{Name: "name", Type: arrow.BinaryTypes.String},
+		},
+	}
+	t.Cleanup(func() { require.NoError(t, c.dropTable(context.Background(), table.Name)) })
+	require.NoError(t, c.MigrateTables(ctx, message.WriteMigrateTables{{Table: table}}))
+
+	writeBatch := func(names ...string) error {
+		bldr := array.NewRecordBuilder(memory.DefaultAllocator, table.ToArrowSchema())
+		defer bldr.Release()
+		for _, name := range names {
+			bldr.Field(0).(*array.StringBuilder).Append("acct-a")
+			bldr.Field(1).(*array.StringBuilder).Append("share-a")
+			bldr.Field(2).(*array.StringBuilder).Append(name)
+		}
+		return c.WriteTableBatch(ctx, table.Name, message.WriteInserts{{Record: bldr.NewRecordBatch()}})
+	}
+	require.NoError(t, writeBatch("seed"))
+	require.NoError(t, writeBatch("A", "B"))
+
+	ch := make(chan arrow.RecordBatch)
+	var readErr error
+	go func() {
+		defer close(ch)
+		readErr = c.Read(ctx, table, ch)
+	}()
+	var names []string
+	for record := range ch {
+		for i := range int(record.NumRows()) {
+			names = append(names, record.Column(2).ValueStr(i))
+		}
+	}
+	require.NoError(t, readErr)
+	require.Equal(t, []string{"B"}, names)
 }
