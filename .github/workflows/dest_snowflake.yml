@@ -74,16 +74,17 @@ jobs:
         run: go build .
       - name: Test
         run: |
+          set -o pipefail
           if [ -n "$CQ_SNOWFLAKE_TEST" ]; then
             export SNOW_OIDC_TOKEN_FILE="$RUNNER_TEMP/snowflake-oidc-token"
             fetch_oidc_token() {
               curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
                 "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=snowflakecomputing.com" \
-                | jq -r .value > "$SNOW_OIDC_TOKEN_FILE.tmp"
-              mv "$SNOW_OIDC_TOKEN_FILE.tmp" "$SNOW_OIDC_TOKEN_FILE"
+                | jq -er .value > "$SNOW_OIDC_TOKEN_FILE.tmp" \
+                && mv "$SNOW_OIDC_TOKEN_FILE.tmp" "$SNOW_OIDC_TOKEN_FILE"
             }
             fetch_oidc_token
-            (while sleep 240; do fetch_oidc_token; done) &
+            (while sleep 240; do fetch_oidc_token || echo "::warning::Snowflake OIDC token refresh failed"; done) &
             trap 'kill $!' EXIT
           fi
           make test
