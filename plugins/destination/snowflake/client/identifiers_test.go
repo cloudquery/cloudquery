@@ -96,7 +96,7 @@ func TestWriteStatementsQuoteIdentifiers(t *testing.T) {
 
 		require.Equal(t, []recordedStatement{
 			{query: "copy into " + tc.quotedTable + " from '@cq_plugin_stage' files=('" + file + ".gz') on_error = ABORT_STATEMENT file_format = (format_name = cq_plugin_json_format) match_by_column_name = case_insensitive"},
-			{query: "MERGE INTO " + tc.quotedTable + " AS dest USING (SELECT $1[" + tc.colKey + "]::text as " + tc.quotedCol + " FROM @cq_plugin_stage/" + file + ".gz t) AS source ON source." + tc.quotedCol + "=dest." + tc.quotedCol + " WHEN MATCHED THEN  UPDATE SET " + tc.quotedCol + "=source." + tc.quotedCol + "  WHEN NOT MATCHED THEN INSERT (" + tc.quotedCol + ") VALUES (source." + tc.quotedCol + ")"},
+			{query: "MERGE INTO " + tc.quotedTable + " AS dest USING (SELECT $1[" + tc.colKey + "]::text as " + tc.quotedCol + " FROM @cq_plugin_stage/" + file + ".gz t QUALIFY ROW_NUMBER() OVER (PARTITION BY $1[" + tc.colKey + "]::text ORDER BY METADATA$FILE_ROW_NUMBER DESC) = 1) AS source ON source." + tc.quotedCol + "=dest." + tc.quotedCol + " WHEN MATCHED THEN  UPDATE SET " + tc.quotedCol + "=source." + tc.quotedCol + "  WHEN NOT MATCHED THEN INSERT (" + tc.quotedCol + ") VALUES (source." + tc.quotedCol + ")"},
 		}, rec.statements())
 	}
 }
