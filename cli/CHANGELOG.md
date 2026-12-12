@@ -5,6 +5,33 @@ All notable changes to CloudQuery will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.52.0](https://github.com/cloudquery/cloudquery/compare/cli-v6.51.1...cli-v6.52.0) (2026-12-12)
+
+
+### Features
+
+* Exchange a one-time code for the login token ([#23819](https://github.com/cloudquery/cloudquery/issues/23819)) ([5912618](https://github.com/cloudquery/cloudquery/commit/591261877454973bcadc5ed6dca6f6c725261875))
+
+
+### Bug Fixes
+
+* **deps:** Update alpine Docker tag to v3.24.4 ([#23822](https://github.com/cloudquery/cloudquery/issues/23822)) ([e1b7452](https://github.com/cloudquery/cloudquery/commit/e1b7452faaeec94631b600056bd209ef82638880))
+* **deps:** Update github.com/cloudquery/jsonschema digest to 3835a01 ([#23803](https://github.com/cloudquery/cloudquery/issues/23803)) ([f338333](https://github.com/cloudquery/cloudquery/commit/f338333cd47ca7384020827c3f91fbbdf7ff1ba8))
+* **deps:** Update module github.com/apache/arrow-go/v18 to v18.9.0 ([#23789](https://github.com/cloudquery/cloudquery/issues/23789)) ([49c5dd6](https://github.com/cloudquery/cloudquery/commit/49c5dd6bb80af2cbb871025038e564387e2c5411))
+* **deps:** Update module github.com/cenkalti/backoff/v7 to v7.0.3 ([#23829](https://github.com/cloudquery/cloudquery/issues/23829)) ([fb40515](https://github.com/cloudquery/cloudquery/commit/fb40515c18d179eaf90bdb9ba3b83a4422b0ad3a))
+* **deps:** Update module github.com/cloudquery/cloudquery-api-go to v1.14.14 ([#23870](https://github.com/cloudquery/cloudquery/issues/23870)) ([fa9aae3](https://github.com/cloudquery/cloudquery/commit/fa9aae3171f1184f37d54b0e51b809bc869604e1))
+* **deps:** Update module github.com/cloudquery/plugin-pb-go to v1.29.2 ([#23796](https://github.com/cloudquery/cloudquery/issues/23796)) ([d5f9114](https://github.com/cloudquery/cloudquery/commit/d5f91143a73b03c48183c5b3cb61a667ffb30cda))
+* **deps:** Update module github.com/cloudquery/plugin-sdk/v4 to v4.100.2 ([#23798](https://github.com/cloudquery/cloudquery/issues/23798)) ([190260b](https://github.com/cloudquery/cloudquery/commit/190260bb1916dc79a70ec1f31d349ce7027f223c))
+* **deps:** Update module github.com/jedib0t/go-pretty/v6 to v6.9.3 ([#23851](https://github.com/cloudquery/cloudquery/issues/23851)) ([bbb9410](https://github.com/cloudquery/cloudquery/commit/bbb9410c275647f1faca220f96b12ab19a1c4eab))
+* **deps:** Update module github.com/moby/moby/client to v0.6.3 ([#23833](https://github.com/cloudquery/cloudquery/issues/23833)) ([cddeb17](https://github.com/cloudquery/cloudquery/commit/cddeb172fc5c1ceedbccd8a911adf317c214ec3d))
+* **deps:** Update module github.com/rudderlabs/analytics-go/v4 to v4.5.1 ([#23855](https://github.com/cloudquery/cloudquery/issues/23855)) ([7cc8b7a](https://github.com/cloudquery/cloudquery/commit/7cc8b7a0d88ccad64a3071c877829e76d7c078a0))
+* **deps:** Update module github.com/yuin/goldmark/v2 to v2.1.16 ([#23836](https://github.com/cloudquery/cloudquery/issues/23836)) ([a6abd91](https://github.com/cloudquery/cloudquery/commit/a6abd913fdd1dbfcf578edc92f975ce6c633008d))
+* **deps:** Update module go.opentelemetry.io/collector/config/confighttp to v1 ([#23868](https://github.com/cloudquery/cloudquery/issues/23868)) ([70ce046](https://github.com/cloudquery/cloudquery/commit/70ce04687cf10c6ebaecff0d1e7080f5a81030a6))
+* **deps:** Update module golang.org/x/net to v0.63.0 ([#23859](https://github.com/cloudquery/cloudquery/issues/23859)) ([c559ad7](https://github.com/cloudquery/cloudquery/commit/c559ad7f1275f85aa5c7e0170549a8bf360f88fe))
+* **deps:** Update opentelemetry-collector monorepo ([#23861](https://github.com/cloudquery/cloudquery/issues/23861)) ([2e5f5c0](https://github.com/cloudquery/cloudquery/commit/2e5f5c0d23b31db3be82d2a40e98ff2335dfca0a))
+* Refuse a platform login token whose API host is not trusted ([#23820](https://github.com/cloudquery/cloudquery/issues/23820)) ([439765e](https://github.com/cloudquery/cloudquery/commit/439765e27dd8e6c4de52753e0c7adfc8d878a29e))
+* Reject an empty token in the CLI login callback ([#23794](https://github.com/cloudquery/cloudquery/issues/23794)) ([a8bd4d9](https://github.com/cloudquery/cloudquery/commit/a8bd4d999f53dcf677bb8ceb908fe9183797b275))
+
 ## [6.51.1](https://github.com/cloudquery/cloudquery/compare/cli-v6.51.0...cli-v6.51.1) (2026-11-16)
 
 
