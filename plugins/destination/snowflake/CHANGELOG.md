@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.5.1](https://github.com/cloudquery/cloudquery/compare/plugins-destination-snowflake-v5.5.0...plugins-destination-snowflake-v5.5.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* Keep the last row for each primary key in a Snowflake MERGE batch ([#23903](https://github.com/cloudquery/cloudquery/issues/23903)) ([9e34d55](https://github.com/cloudquery/cloudquery/commit/9e34d55e284237873da579f7e817f291585cb641))
+
 ## [5.5.0](https://github.com/cloudquery/cloudquery/compare/plugins-destination-snowflake-v5.4.0...plugins-destination-snowflake-v5.5.0) (2026-12-04)
 
 
