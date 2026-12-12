@@ -265,13 +265,17 @@
     },
     "TlsDetails": {
       "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "If `true`, the plugin connects to the Kafka broker over TLS. The certificate and key files are optional.\nIf `ca_file_path` is not set, the plugin uses the system certificate authorities to verify the Kafka broker.\n\nTLS is also turned on when `cert_file_path`, `key_file_path` and `ca_file_path` are all set."
+        },
         "cert_file_path": {
           "type": "string",
-          "description": "Path to the certificate file for client authentication"
+          "description": "Path to the certificate file for client authentication. Set it together with `key_file_path`."
         },
         "key_file_path": {
           "type": "string",
-          "description": "Path to the key file for client authentication"
+          "description": "Path to the key file for client authentication. Set it together with `cert_file_path`."
         },
         "ca_file_path": {
           "type": "string",
@@ -279,7 +283,15 @@
         }
       },
       "additionalProperties": false,
-      "type": "object"
+      "type": "object",
+      "dependentRequired": {
+        "cert_file_path": [
+          "key_file_path"
+        ],
+        "key_file_path": [
+          "cert_file_path"
+        ]
+      }
     },
     "topicDetails": {
       "properties": {
