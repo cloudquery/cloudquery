@@ -32,6 +32,10 @@ This is the (nested) spec used by the Azure blob destination Plugin.
 
   Storage account where to sync the files.
 
+- `endpoint` (`string`) (optional) (default: `https://<storage_account>.blob.core.windows.net`)
+
+  HTTPS blob service URL of the storage account. Set it for a sovereign cloud (for example `https://<storage_account>.blob.core.usgovcloudapi.net` for Azure Government or `https://<storage_account>.blob.core.chinacloudapi.cn` for Azure China) or a private endpoint with its own hostname.
+
 - `container` (`string`) (required)
 
   Storage container inside the storage account where to sync the files.

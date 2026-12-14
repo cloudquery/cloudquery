@@ -22,6 +22,7 @@ spec:
       # max_row_group_length: 1048576 # 1024 * 1024 rows
 
     # Optional parameters
+    # endpoint: "https://cqazblobtests.blob.core.windows.net"
     # compression: "" # options: gzip
     # no_rotate: false
     # batch_size: 10000

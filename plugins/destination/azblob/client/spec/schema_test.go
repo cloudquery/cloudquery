@@ -73,6 +73,25 @@ func TestSpecJSONSchema(t *testing.T) {
 			Err:  true,
 		},
 		{
+			Name: "endpoint",
+			Spec: `{"format": "csv", "path": "abc", "storage_account": "sa", "container": "c", "endpoint": "https://sa.blob.core.usgovcloudapi.net"}`,
+		},
+		{
+			Name: "http endpoint",
+			Spec: `{"format": "csv", "path": "abc", "storage_account": "sa", "container": "c", "endpoint": "http://127.0.0.1:10000/devstoreaccount1"}`,
+			Err:  true,
+		},
+		{
+			Name: "endpoint without scheme",
+			Spec: `{"format": "csv", "path": "abc", "storage_account": "sa", "container": "c", "endpoint": "sa.blob.core.windows.net"}`,
+			Err:  true,
+		},
+		{
+			Name: "integer endpoint",
+			Spec: `{"format": "csv", "path": "abc", "storage_account": "sa", "container": "c", "endpoint": 123}`,
+			Err:  true,
+		},
+		{
 			Name: "missing container",
 			Spec: `{"format": "csv", "path": "abc", "storage_account": "sa"}`,
 			Err:  true,

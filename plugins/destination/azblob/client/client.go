@@ -79,7 +79,7 @@ func New(ctx context.Context, logger zerolog.Logger, s []byte, opts plugin.NewCl
 	if _, err := cred.GetToken(ctx, policy.TokenRequestOptions{Scopes: []string{storageScope}}); err != nil {
 		return nil, fmt.Errorf("%w: %w", errCredentialFailed, err)
 	}
-	c.storageClient, err = azblob.NewClient("https://"+c.spec.StorageAccount+".blob.core.windows.net", cred, nil)
+	c.storageClient, err = azblob.NewClient(c.spec.ServiceURL(), cred, nil)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errStorageClientFailed, err)
 	}

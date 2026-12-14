@@ -102,3 +102,49 @@ func TestSpec_BlobName(t *testing.T) {
 		require.Equal(t, tc.Want, got)
 	}
 }
+
+func TestSpec_ServiceURL(t *testing.T) {
+	cases := []struct {
+		Name     string
+		Endpoint string
+		Want     string
+	}{
+		{Name: "default public cloud", Want: "https://cqazblobtests.blob.core.windows.net"},
+		{Name: "sovereign cloud", Endpoint: "https://cqazblobtests.blob.core.usgovcloudapi.net", Want: "https://cqazblobtests.blob.core.usgovcloudapi.net"},
+		{Name: "private endpoint", Endpoint: "https://blob.storage.internal.example", Want: "https://blob.storage.internal.example"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			s := Spec{StorageAccount: storageAccount, Endpoint: tc.Endpoint}
+			require.Equal(t, tc.Want, s.ServiceURL())
+		})
+	}
+}
+
+func TestSpec_ValidateEndpoint(t *testing.T) {
+	cases := []struct {
+		Endpoint string
+		WantErr  bool
+	}{
+		{Endpoint: ""},
+		{Endpoint: "https://cqazblobtests.blob.core.chinacloudapi.cn"},
+		{Endpoint: "https://127.0.0.1:10000/devstoreaccount1"},
+		{Endpoint: "http://127.0.0.1:10000/devstoreaccount1", WantErr: true},
+		{Endpoint: "cqazblobtests.blob.core.windows.net", WantErr: true},
+		{Endpoint: "ftp://cqazblobtests.blob.core.windows.net", WantErr: true},
+		{Endpoint: "https://", WantErr: true},
+		{Endpoint: "https://cqazblobtests.blob.core.windows.net?sv=x", WantErr: true},
+		{Endpoint: "://bad", WantErr: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.Endpoint, func(t *testing.T) {
+			s := Spec{Path: "test/path", FileSpec: filetypes.FileSpec{Format: "json"}, StorageAccount: storageAccount, Container: container, Endpoint: tc.Endpoint}
+			err := s.Validate()
+			if tc.WantErr {
+				require.ErrorContains(t, err, "`endpoint`")
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}

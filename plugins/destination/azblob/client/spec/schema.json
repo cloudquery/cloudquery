@@ -195,6 +195,11 @@
           "minLength": 1,
           "description": "Storage account where to sync the files."
         },
+        "endpoint": {
+          "type": "string",
+          "pattern": "^https://[^/?#]+",
+          "description": "HTTPS blob service URL of the storage account, for example `https://\u003cstorage_account\u003e.blob.core.usgovcloudapi.net` for Azure Government,\nor the URL of a private endpoint.\n\nDefaults to `https://\u003cstorage_account\u003e.blob.core.windows.net`."
+        },
         "container": {
           "type": "string",
           "minLength": 1,
