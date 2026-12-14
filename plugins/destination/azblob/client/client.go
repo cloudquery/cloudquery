@@ -21,8 +21,10 @@ import (
 
 const storageScope = "https://storage.azure.com/.default"
 
-var newCredential = func() (azcore.TokenCredential, error) {
-	return azidentity.NewDefaultAzureCredential(nil)
+var newCredential = func(azureCloud spec.Cloud) (azcore.TokenCredential, error) {
+	return azidentity.NewDefaultAzureCredential(&azidentity.DefaultAzureCredentialOptions{
+		ClientOptions: azcore.ClientOptions{Cloud: azureCloud.Configuration()},
+	})
 }
 
 var (
@@ -72,7 +74,7 @@ func New(ctx context.Context, logger zerolog.Logger, s []byte, opts plugin.NewCl
 		return c, nil
 	}
 
-	cred, err := newCredential()
+	cred, err := newCredential(c.spec.Cloud)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errCredentialFailed, err)
 	}

@@ -4,4 +4,4 @@ You can either authenticate with `az login` (when running locally), or by using 
 
 You can find out more about authentication with Azure at Azure's [documentation](https://github.com/Azure/azure-sdk-for-go) for the Go SDK.
 
-For a sovereign cloud such as Azure Government or Azure China, also set the `AZURE_AUTHORITY_HOST` environment variable to that cloud's Microsoft Entra authority host (for example `https://login.microsoftonline.us`), and set `endpoint` in the spec.
+For Azure Government or Azure China, set `cloud` in the spec. If you authenticate with `az login`, also select that cloud first with `az cloud set --name AzureUSGovernment` or `az cloud set --name AzureChinaCloud`.

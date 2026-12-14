@@ -193,12 +193,18 @@
         "storage_account": {
           "type": "string",
           "minLength": 1,
+          "pattern": "^[a-zA-Z0-9]{3,24}$",
           "description": "Storage account where to sync the files."
         },
-        "endpoint": {
+        "cloud": {
           "type": "string",
-          "pattern": "^https://[^/?#]+",
-          "description": "HTTPS blob service URL of the storage account, for example `https://\u003cstorage_account\u003e.blob.core.usgovcloudapi.net` for Azure Government,\nor the URL of a private endpoint.\n\nDefaults to `https://\u003cstorage_account\u003e.blob.core.windows.net`."
+          "enum": [
+            "public",
+            "usgovernment",
+            "china"
+          ],
+          "description": "Azure cloud of the storage account: `public`, `usgovernment` or `china`.\nIt sets the blob service URL and the Microsoft Entra authority host.",
+          "default": "public"
         },
         "container": {
           "type": "string",
