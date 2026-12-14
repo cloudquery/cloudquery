@@ -42,5 +42,12 @@ func (s Spec) JSONSchemaExtend(sc *jsonschema.Schema) {
 	)
 }
 
+func (TlsDetails) JSONSchemaExtend(sc *jsonschema.Schema) {
+	sc.DependentRequired = map[string][]string{
+		"cert_file_path": {"key_file_path"},
+		"key_file_path":  {"cert_file_path"},
+	}
+}
+
 //go:embed schema.json
 var JSONSchema string

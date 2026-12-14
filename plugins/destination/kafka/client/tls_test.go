@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/cloudquery/cloudquery/plugins/destination/kafka/v5/client/spec"
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/require"
 )
 
@@ -124,4 +126,38 @@ func TestTLSConfigurationFailsOnInvalidCAFile(t *testing.T) {
 	_, err := createTLSConfiguration(specWithCA(client, caPath))
 
 	require.ErrorContains(t, err, "failed to parse CA file")
+}
+
+func TestTLSConfigurationWithoutClientCertificateUsesSystemCAPool(t *testing.T) {
+	tlsConfig, err := createTLSConfiguration(&spec.Spec{TlsDetails: &spec.TlsDetails{Enabled: true}})
+
+	require.NoError(t, err)
+	require.Empty(t, tlsConfig.Certificates)
+	require.Nil(t, tlsConfig.RootCAs)
+}
+
+func TestTLSConfigurationAcceptsBrokerWithoutClientCertificate(t *testing.T) {
+	broker := writeSelfSignedCertificate(t)
+	address := startTLSServer(t, broker)
+
+	require.NoError(t, handshake(t, address, &spec.Spec{TlsDetails: &spec.TlsDetails{Enabled: true, CaFile: &broker.certPath}}))
+}
+
+func TestSaramaConfigEnablesTLSWithoutClientCertificate(t *testing.T) {
+	conf, err := newSaramaConfig(&spec.Spec{TlsDetails: &spec.TlsDetails{Enabled: true}}, zerolog.Nop())
+
+	require.NoError(t, err)
+	require.True(t, conf.Net.TLS.Enable)
+	require.Empty(t, conf.Net.TLS.Config.Certificates)
+}
+
+func TestSaramaConfigWarnsWhenTLSFilesAreSetButTLSIsOff(t *testing.T) {
+	caPath := "/path/to/ca.pem"
+	var logs bytes.Buffer
+
+	conf, err := newSaramaConfig(&spec.Spec{TlsDetails: &spec.TlsDetails{CaFile: &caPath}}, zerolog.New(&logs))
+
+	require.NoError(t, err)
+	require.False(t, conf.Net.TLS.Enable)
+	require.Contains(t, logs.String(), "set tls_details.enabled to true")
 }

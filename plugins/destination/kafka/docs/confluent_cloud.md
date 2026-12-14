@@ -25,6 +25,8 @@ spec:
     brokers: ["${CONFLUENT_BOOTSTRAP_SERVER}"]
     sasl_username: "${CONFLUENT_KEY}"
     sasl_password: "${CONFLUENT_SECRET}"
+    tls_details:
+      enabled: true
     format: "json" # options: parquet, json, csv
     format_spec:
       # CSV-specific parameters:

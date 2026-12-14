@@ -237,3 +237,66 @@ func TestConnectionAgainstRunningBroker(t *testing.T) {
 
 	require.NoError(t, TestConnection(context.Background(), zerolog.Nop(), s))
 }
+
+const (
+	metadataAPIKey         = 3
+	saslHandshakeAPIKey    = 17
+	apiVersionsAPIKey      = 18
+	saslAuthenticateAPIKey = 36
+)
+
+func startTLSMockBroker(t *testing.T, server certificateFiles, handlers map[string]sarama.MockResponse) string {
+	t.Helper()
+	cert, err := tls.LoadX509KeyPair(server.certPath, server.keyPath)
+	require.NoError(t, err)
+	listener, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{cert}})
+	require.NoError(t, err)
+	broker := sarama.NewMockBrokerListener(t, 1, listener)
+	t.Cleanup(broker.Close)
+	handlers["ApiVersionsRequest"] = sarama.NewMockApiVersionsResponse(t).SetApiKeys([]sarama.ApiVersionsResponseKey{
+		{ApiKey: metadataAPIKey, MinVersion: 0, MaxVersion: 6},
+		{ApiKey: saslHandshakeAPIKey, MinVersion: 0, MaxVersion: 1},
+		{ApiKey: apiVersionsAPIKey, MinVersion: 0, MaxVersion: 3},
+		{ApiKey: saslAuthenticateAPIKey, MinVersion: 0, MaxVersion: 0},
+	})
+	handlers["MetadataRequest"] = sarama.NewMockMetadataResponse(t).SetBroker(broker.Addr(), broker.BrokerID())
+	broker.SetHandlerByMap(handlers)
+	return broker.Addr()
+}
+
+func tlsSpecWithoutClientCertificate(t *testing.T, address, caPath, saslPassword string) []byte {
+	t.Helper()
+	s := spec.Spec{
+		FileSpec:   filetypes.FileSpec{Format: filetypes.FormatTypeJSON},
+		Brokers:    []string{address},
+		TlsDetails: &spec.TlsDetails{Enabled: true, CaFile: &caPath},
+	}
+	if saslPassword != "" {
+		s.SASLUsername = "user"
+		s.SASLPassword = saslPassword
+	}
+	b, err := json.Marshal(&s)
+	require.NoError(t, err)
+	return b
+}
+
+func TestConnectionTesterAgainstTLSBrokerWithoutClientCertificate(t *testing.T) {
+	broker := writeSelfSignedCertificate(t)
+	address := startTLSMockBroker(t, broker, map[string]sarama.MockResponse{})
+
+	require.NoError(t, TestConnection(context.Background(), zerolog.Nop(), tlsSpecWithoutClientCertificate(t, address, broker.certPath, "")))
+}
+
+func TestConnectionTesterAgainstSASLSSLBrokerWithWrongPassword(t *testing.T) {
+	broker := writeSelfSignedCertificate(t)
+	address := startTLSMockBroker(t, broker, map[string]sarama.MockResponse{
+		"SaslHandshakeRequest":    sarama.NewMockSaslHandshakeResponse(t).SetEnabledMechanisms([]string{sarama.SASLTypePlaintext}),
+		"SaslAuthenticateRequest": sarama.NewMockSaslAuthenticateResponse(t).SetError(sarama.ErrSASLAuthenticationFailed),
+	})
+
+	err := TestConnection(context.Background(), zerolog.Nop(), tlsSpecWithoutClientCertificate(t, address, broker.certPath, "wrong"))
+
+	var connErr *plugin.TestConnError
+	require.ErrorAs(t, err, &connErr)
+	require.Equal(t, codeAuthFailed, connErr.Code)
+}

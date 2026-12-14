@@ -118,16 +118,24 @@ Reserved for future use.
 
 
 ### tls_details
+- `enabled` (`boolean`) (optional) (default: `false`)
+
+  If `true`, the plugin connects to the Kafka broker over TLS. The certificate and key files are optional.
+  If `ca_file_path` is not set, the plugin uses the system certificate authorities to verify the Kafka broker.
+  Use this for `SASL_SSL` listeners, such as Confluent Cloud or Amazon MSK with SASL/SCRAM.
+
+  TLS is also turned on when `cert_file_path`, `key_file_path` and `ca_file_path` are all set.
+
 - `ca_file_path` (`string`) (optional) (default: empty)
 
    Path to the certificate authority file used to verify the TLS certificate of the Kafka broker
 
 - `cert_file_path` (`string`) (optional) (default: empty)
 
-  Path to the certificate file for client authentication
+  Path to the certificate file for client authentication. Set it together with `key_file_path`.
 
 - `key_file_path` (`string`) (optional) (default: empty)
 
-  Path to the key file for client authentication.
+  Path to the key file for client authentication. Set it together with `cert_file_path`.
 
 

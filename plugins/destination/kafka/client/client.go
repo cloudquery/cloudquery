@@ -34,25 +34,34 @@ func createTLSConfiguration(userSpec *spec.Spec) (*tls.Config, error) {
 	t := &tls.Config{
 		InsecureSkipVerify: userSpec.InsecureSkipTLSVerify,
 	}
-	if userSpec.TlsDetails.IsEnabled() {
-		cert, err := tls.LoadX509KeyPair(*userSpec.TlsDetails.CertFile, *userSpec.TlsDetails.KeyFile)
+	tlsDetails := userSpec.TlsDetails
+	if tlsDetails.CertFile != nil && tlsDetails.KeyFile != nil {
+		cert, err := tls.LoadX509KeyPair(*tlsDetails.CertFile, *tlsDetails.KeyFile)
 		if err != nil {
 			return nil, fmt.Errorf("failed to load X509 key pair: %w", err)
 		}
-
-		caCert, err := os.ReadFile(*userSpec.TlsDetails.CaFile)
-		if err != nil {
-			return nil, fmt.Errorf("failed to read CA file: %w", err)
-		}
-
-		caCertPool := x509.NewCertPool()
-		if !caCertPool.AppendCertsFromPEM(caCert) {
-			return nil, fmt.Errorf("failed to parse CA file %q: no valid PEM certificates found", *userSpec.TlsDetails.CaFile)
-		}
 		t.Certificates = []tls.Certificate{cert}
+	}
+	if tlsDetails.CaFile != nil {
+		caCertPool, err := loadCertPool(*tlsDetails.CaFile)
+		if err != nil {
+			return nil, err
+		}
 		t.RootCAs = caCertPool
 	}
 	return t, nil
+}
+
+func loadCertPool(caFile string) (*x509.CertPool, error) {
+	caCert, err := os.ReadFile(caFile)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read CA file: %w", err)
+	}
+	caCertPool := x509.NewCertPool()
+	if !caCertPool.AppendCertsFromPEM(caCert) {
+		return nil, fmt.Errorf("failed to parse CA file %q: no valid PEM certificates found", caFile)
+	}
+	return caCertPool, nil
 }
 
 func newSaramaConfig(userSpec *spec.Spec, logger zerolog.Logger) (*sarama.Config, error) {
@@ -76,6 +85,8 @@ func newSaramaConfig(userSpec *spec.Spec, logger zerolog.Logger) (*sarama.Config
 
 		conf.Net.TLS.Enable = true
 		conf.Net.TLS.Config = tlsConfig
+	} else if userSpec.TlsDetails.HasFiles() {
+		logger.Warn().Msg("tls_details sets certificate files but TLS is off: set tls_details.enabled to true to connect over TLS")
 	}
 	if userSpec.SASLUsername != "" {
 		conf.Net.SASL.Enable = true
