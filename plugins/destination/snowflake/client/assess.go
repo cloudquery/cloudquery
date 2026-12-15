@@ -16,6 +16,7 @@ const (
 	behaviorRejectChanges = "rejects the changes"
 	behaviorRecreateTable = "drops and recreates the table, deleting existing rows"
 	behaviorMigrateFails  = "fails, because it adds the primary key before the new column exists"
+	behaviorReplacePK     = "replaces the primary key, keeps existing rows"
 )
 
 var _ plugin.Assessor = (*Client)(nil)
@@ -114,7 +115,7 @@ func columnFinding(change schema.TableColumnChange, oldTable, newTable *schema.T
 		finding.Category = plugin.AssessCategoryManualMigrationRequired
 	}
 	if tableAutoMigratable {
-		finding.SafeModeBehavior = autoMigrationBehavior(change)
+		finding.SafeModeBehavior = autoMigrationBehavior(change, oldTable)
 		finding.ForcedModeBehavior = finding.SafeModeBehavior
 	} else {
 		finding.SafeModeBehavior = behaviorRejectChanges
@@ -164,7 +165,7 @@ func snowflakeColumnType(table *schema.Table, columnName string) string {
 	return SchemaTypeToSnowflake(column.Type)
 }
 
-func autoMigrationBehavior(change schema.TableColumnChange) string {
+func autoMigrationBehavior(change schema.TableColumnChange, oldTable *schema.Table) string {
 	var actions []string
 	switch change.Type {
 	case schema.TableColumnChangeTypeAdd:
@@ -177,7 +178,10 @@ func autoMigrationBehavior(change schema.TableColumnChange) string {
 	case schema.TableColumnChangeTypeRemoveUniqueConstraint:
 		actions = append(actions, "drops the unique constraint")
 	case schema.TableColumnChangeTypeUpdate:
-		if change.Previous.PrimaryKey != change.Current.PrimaryKey {
+		switch {
+		case change.Current.PrimaryKey && !change.Previous.PrimaryKey && len(oldTable.PrimaryKeys()) > 0:
+			actions = append(actions, behaviorReplacePK)
+		case change.Previous.PrimaryKey != change.Current.PrimaryKey:
 			actions = append(actions, "updates the primary key")
 		}
 		if change.Previous.NotNull && !change.Current.NotNull {

@@ -175,6 +175,30 @@ func TestAssessTablesPrimaryKeyConstraintChanges(t *testing.T) {
 	})
 }
 
+func TestAssessTablesExistingColumnJoinsPrimaryKey(t *testing.T) {
+	oldTable := &schema.Table{Name: "azure_resourcehealth_events", Columns: schema.ColumnList{
+		{Name: "subscription_id", Type: arrow.BinaryTypes.String},
+		{Name: "id", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+	}}
+	newTable := oldTable.Copy(nil)
+	newTable.Columns[0].PrimaryKey = true
+
+	require.Equal(t, plugin.TableFinding{
+		TableName:          "azure_resourcehealth_events",
+		Category:           plugin.AssessCategoryAutomaticallyMigratable,
+		SafeModeBehavior:   behaviorMigrateTable,
+		ForcedModeBehavior: behaviorMigrateTable,
+		Columns: []plugin.ColumnFinding{{
+			ColumnName:         "subscription_id",
+			Category:           plugin.AssessCategoryAutomaticallyMigratable,
+			OldType:            "text",
+			NewType:            "text",
+			SafeModeBehavior:   behaviorReplacePK,
+			ForcedModeBehavior: behaviorReplacePK,
+		}},
+	}, assessTable(t, plugin.TablePair{Old: oldTable, New: newTable}))
+}
+
 func TestAssessTablesMixedChangesRecreateTable(t *testing.T) {
 	oldTable := &schema.Table{Name: "test_table", Columns: schema.ColumnList{
 		{Name: "id", Type: arrow.BinaryTypes.String, PrimaryKey: true},

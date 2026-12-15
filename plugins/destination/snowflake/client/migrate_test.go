@@ -1,0 +1,96 @@
+package client
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/apache/arrow-go/v18/arrow"
+	"github.com/apache/arrow-go/v18/arrow/array"
+	"github.com/apache/arrow-go/v18/arrow/memory"
+	"github.com/cloudquery/plugin-sdk/v4/message"
+	"github.com/cloudquery/plugin-sdk/v4/plugin"
+	"github.com/cloudquery/plugin-sdk/v4/schema"
+	"github.com/google/uuid"
+	"github.com/rs/zerolog"
+	"github.com/stretchr/testify/require"
+)
+
+func TestMigrateAddExistingColumnToPrimaryKey(t *testing.T) {
+	t.Parallel()
+	dsn := snowflakeTestDSN(t)
+
+	for _, tc := range []struct {
+		name  string
+		force bool
+	}{
+		{name: "safe", force: false},
+		{name: "forced", force: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			c := newLiveTestClient(t, dsn)
+
+			oldTable := &schema.Table{
+				Name: "cq_test_migrate_pk_join_" + strings.ReplaceAll(uuid.NewString(), "-", ""),
+				Columns: []schema.Column{
+					{Name: "subscription_id", Type: arrow.BinaryTypes.String},
+					{Name: "id", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+				},
+			}
+			t.Cleanup(func() { require.NoError(t, c.dropTable(context.Background(), oldTable.Name)) })
+			require.NoError(t, c.MigrateTables(ctx, message.WriteMigrateTables{{Table: oldTable}}))
+			require.NoError(t, insertStringRows(ctx, c, oldTable, [][]string{{"sub-a", "event-1"}, {"sub-b", "event-2"}}))
+
+			newTable := oldTable.Copy(nil)
+			newTable.Columns[0].PrimaryKey = true
+			require.NoError(t, c.MigrateTables(ctx, message.WriteMigrateTables{{Table: newTable, MigrateForce: tc.force}}))
+
+			require.Equal(t, "ID,SUBSCRIPTION_ID", primaryKeyColumns(ctx, t, c, newTable.Name))
+			require.Equal(t, 2, rowCount(ctx, t, c, newTable.Name))
+		})
+	}
+}
+
+func newLiveTestClient(t *testing.T, dsn string) *Client {
+	t.Helper()
+	ctx := context.Background()
+	specBytes, err := json.Marshal(&Spec{ConnectionString: dsn})
+	require.NoError(t, err)
+	pc, err := New(ctx, zerolog.New(zerolog.NewTestWriter(t)).Level(zerolog.WarnLevel), specBytes, plugin.NewClientOptions{})
+	require.NoError(t, err)
+	c := pc.(*Client)
+	t.Cleanup(func() { require.NoError(t, c.Close(ctx)) })
+	return c
+}
+
+func insertStringRows(ctx context.Context, c *Client, table *schema.Table, rows [][]string) error {
+	bldr := array.NewRecordBuilder(memory.DefaultAllocator, table.ToArrowSchema())
+	defer bldr.Release()
+	for _, row := range rows {
+		for i, value := range row {
+			bldr.Field(i).(*array.StringBuilder).Append(value)
+		}
+	}
+	record := bldr.NewRecordBatch()
+	defer record.Release()
+	return c.WriteTableBatch(ctx, table.Name, message.WriteInserts{{Record: record}})
+}
+
+func primaryKeyColumns(ctx context.Context, t *testing.T, c *Client, tableName string) string {
+	t.Helper()
+	query := `SHOW PRIMARY KEYS IN TABLE ` + sanitizeTable(tableName) + ` ->> SELECT LISTAGG("column_name", ',') WITHIN GROUP (ORDER BY "column_name") FROM $1`
+	var columns sql.NullString
+	require.NoError(t, c.db.QueryRowContext(ctx, query).Scan(&columns))
+	return columns.String
+}
+
+func rowCount(ctx context.Context, t *testing.T, c *Client, tableName string) int {
+	t.Helper()
+	var count int
+	require.NoError(t, c.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+sanitizeTable(tableName)).Scan(&count))
+	return count
+}

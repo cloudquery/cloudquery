@@ -55,7 +55,7 @@ func (c *Client) MigrateTables(ctx context.Context, msgs message.WriteMigrateTab
 			changes := getTableChangesCaseInsensitive(table, existingTable)
 			if canAutoMigrate(changes) {
 				c.logger.Info().Str("table", table.Name).Msg("Table exists, auto-migrating")
-				if err := c.autoMigrateTable(ctx, table, uniques, changes); err != nil {
+				if err := c.autoMigrateTable(ctx, table, existingTable, uniques, changes); err != nil {
 					return err
 				}
 			} else {
@@ -73,7 +73,7 @@ func (c *Client) MigrateTables(ctx context.Context, msgs message.WriteMigrateTab
 	return g.Wait()
 }
 
-func (c *Client) autoMigrateTable(ctx context.Context, table *schema.Table, uniques constraintMap, changes []schema.TableColumnChange) error {
+func (c *Client) autoMigrateTable(ctx context.Context, table, existingTable *schema.Table, uniques constraintMap, changes []schema.TableColumnChange) error {
 	// Special PK handling: Drop PK first, add all PKs together after
 	{
 		var dropPKs, addPKs bool
@@ -90,7 +90,8 @@ func (c *Client) autoMigrateTable(ctx context.Context, table *schema.Table, uniq
 			}
 		}
 
-		if dropPKs {
+		replacesPKs := addPKs && len(existingTable.PrimaryKeys()) > 0 && !addsPrimaryKeyColumn(changes)
+		if dropPKs || replacesPKs {
 			if err := c.alterTableDropPK(ctx, table.Name); err != nil {
 				return err
 			}
