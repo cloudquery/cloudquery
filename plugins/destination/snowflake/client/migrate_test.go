@@ -55,6 +55,44 @@ func TestMigrateAddExistingColumnToPrimaryKey(t *testing.T) {
 	}
 }
 
+func TestMigrateRemoveColumnFromPrimaryKey(t *testing.T) {
+	t.Parallel()
+	dsn := snowflakeTestDSN(t)
+
+	for _, tc := range []struct {
+		name  string
+		force bool
+	}{
+		{name: "safe", force: false},
+		{name: "forced", force: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			c := newLiveTestClient(t, dsn)
+
+			oldTable := &schema.Table{
+				Name: "cq_test_migrate_pk_leave_" + strings.ReplaceAll(uuid.NewString(), "-", ""),
+				Columns: []schema.Column{
+					{Name: "id", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+					{Name: "region", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+				},
+			}
+			t.Cleanup(func() { require.NoError(t, c.dropTable(context.Background(), oldTable.Name)) })
+			require.NoError(t, c.MigrateTables(ctx, message.WriteMigrateTables{{Table: oldTable}}))
+			require.NoError(t, insertStringRows(ctx, c, oldTable, [][]string{{"event-1", "us-east-1"}, {"event-2", "eu-west-1"}}))
+
+			newTable := oldTable.Copy(nil)
+			newTable.Columns[0].PrimaryKey = false
+			for range 2 {
+				require.NoError(t, c.MigrateTables(ctx, message.WriteMigrateTables{{Table: newTable.Copy(nil), MigrateForce: tc.force}}))
+				require.Equal(t, "REGION", primaryKeyColumns(ctx, t, c, newTable.Name))
+			}
+			require.Equal(t, 2, rowCount(ctx, t, c, newTable.Name))
+		})
+	}
+}
+
 func newLiveTestClient(t *testing.T, dsn string) *Client {
 	t.Helper()
 	ctx := context.Background()

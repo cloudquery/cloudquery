@@ -162,7 +162,29 @@ func TestAssessTablesPrimaryKeyConstraintChanges(t *testing.T) {
 
 		finding := assessTable(t, plugin.TablePair{Old: oldTable, New: newTable})
 		require.Equal(t, plugin.AssessCategoryAutomaticallyMigratable, finding.Category)
-		require.Equal(t, "updates the primary key, drops the not null constraint", finding.Columns[0].SafeModeBehavior)
+		require.Equal(t, behaviorReplacePK+", drops the not null constraint", finding.Columns[0].SafeModeBehavior)
+	})
+
+	t.Run("whole primary key dropped", func(t *testing.T) {
+		newTable := oldTable.Copy(nil)
+		newTable.Columns[0].PrimaryKey = false
+		newTable.Columns[1].PrimaryKey = false
+
+		finding := assessTable(t, plugin.TablePair{Old: oldTable, New: newTable})
+		require.Equal(t, plugin.AssessCategoryAutomaticallyMigratable, finding.Category)
+		require.Equal(t, "drops the primary key", finding.Columns[0].SafeModeBehavior)
+		require.Equal(t, "drops the primary key", finding.Columns[1].SafeModeBehavior)
+	})
+
+	t.Run("primary key added to table without one", func(t *testing.T) {
+		tableWithoutPK := oldTable.Copy(nil)
+		tableWithoutPK.Columns[0].PrimaryKey = false
+		tableWithoutPK.Columns[1].PrimaryKey = false
+
+		finding := assessTable(t, plugin.TablePair{Old: tableWithoutPK, New: oldTable})
+		require.Equal(t, plugin.AssessCategoryAutomaticallyMigratable, finding.Category)
+		require.Equal(t, "adds the primary key", finding.Columns[0].SafeModeBehavior)
+		require.Equal(t, "adds the primary key", finding.Columns[1].SafeModeBehavior)
 	})
 
 	t.Run("primary key column removed", func(t *testing.T) {
@@ -171,7 +193,7 @@ func TestAssessTablesPrimaryKeyConstraintChanges(t *testing.T) {
 
 		finding := assessTable(t, plugin.TablePair{Old: oldTable, New: newTable})
 		require.Equal(t, plugin.AssessCategoryAutomaticallyMigratable, finding.Category)
-		require.Equal(t, "keeps the column, new rows leave it empty, drops the primary key", finding.Columns[0].SafeModeBehavior)
+		require.Equal(t, "keeps the column, new rows leave it empty, "+behaviorReplacePK, finding.Columns[0].SafeModeBehavior)
 	})
 }
 

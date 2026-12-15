@@ -96,14 +96,8 @@ func (c *Client) autoMigrateTable(ctx context.Context, table, existingTable *sch
 				return err
 			}
 		}
-		if addPKs { // PKs are being added, so let's add all of them
-			pkCols := []string{}
-			for _, col := range table.Columns {
-				if col.PrimaryKey {
-					pkCols = append(pkCols, col.Name)
-				}
-			}
-			if len(pkCols) > 0 {
+		if addPKs || dropPKs {
+			if pkCols := table.PrimaryKeys(); len(pkCols) > 0 {
 				if err := c.alterTableAddPK(ctx, table.Name, pkCols); err != nil {
 					summary := schema.GetChangesSummary(map[string][]schema.TableColumnChange{table.Name: changes})
 					return fmt.Errorf("\nCan't migrate this table automatically, migrate manually or consider using 'migrate_mode: forced'. Changes for table:\n\n%s\nError encountered while auto migrating: %v", summary, err)
