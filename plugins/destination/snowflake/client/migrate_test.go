@@ -23,11 +23,13 @@ func TestMigrateAddExistingColumnToPrimaryKey(t *testing.T) {
 	dsn := snowflakeTestDSN(t)
 
 	for _, tc := range []struct {
-		name  string
-		force bool
+		name            string
+		force           bool
+		subscriptionIDs []*string
 	}{
-		{name: "safe", force: false},
-		{name: "forced", force: true},
+		{name: "safe", force: false, subscriptionIDs: []*string{new("sub-a"), new("sub-b")}},
+		{name: "forced", force: true, subscriptionIDs: []*string{new("sub-a"), new("sub-b")}},
+		{name: "null subscription_id", force: false, subscriptionIDs: []*string{new("sub-a"), nil}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -43,14 +45,18 @@ func TestMigrateAddExistingColumnToPrimaryKey(t *testing.T) {
 			}
 			t.Cleanup(func() { require.NoError(t, c.dropTable(context.Background(), oldTable.Name)) })
 			require.NoError(t, c.MigrateTables(ctx, message.WriteMigrateTables{{Table: oldTable}}))
-			require.NoError(t, insertStringRows(ctx, c, oldTable, [][]string{{"sub-a", "event-1"}, {"sub-b", "event-2"}}))
+			require.NoError(t, insertStringRows(ctx, c, oldTable, [][]*string{
+				{tc.subscriptionIDs[0], new("event-1")},
+				{tc.subscriptionIDs[1], new("event-2")},
+			}))
 
 			newTable := oldTable.Copy(nil)
 			newTable.Columns[0].PrimaryKey = true
 			require.NoError(t, c.MigrateTables(ctx, message.WriteMigrateTables{{Table: newTable, MigrateForce: tc.force}}))
 
 			require.Equal(t, "ID,SUBSCRIPTION_ID", primaryKeyColumns(ctx, t, c, newTable.Name))
-			require.Equal(t, 2, rowCount(ctx, t, c, newTable.Name))
+			require.Equal(t, 2, rowCount(ctx, t, c, newTable.Name, "TRUE"))
+			require.Equal(t, countNil(tc.subscriptionIDs), rowCount(ctx, t, c, newTable.Name, `"SUBSCRIPTION_ID" IS NULL`))
 		})
 	}
 }
@@ -67,12 +73,17 @@ func newLiveTestClient(t *testing.T, dsn string) *Client {
 	return c
 }
 
-func insertStringRows(ctx context.Context, c *Client, table *schema.Table, rows [][]string) error {
+func insertStringRows(ctx context.Context, c *Client, table *schema.Table, rows [][]*string) error {
 	bldr := array.NewRecordBuilder(memory.DefaultAllocator, table.ToArrowSchema())
 	defer bldr.Release()
 	for _, row := range rows {
 		for i, value := range row {
-			bldr.Field(i).(*array.StringBuilder).Append(value)
+			field := bldr.Field(i).(*array.StringBuilder)
+			if value == nil {
+				field.AppendNull()
+				continue
+			}
+			field.Append(*value)
 		}
 	}
 	record := bldr.NewRecordBatch()
@@ -88,9 +99,19 @@ func primaryKeyColumns(ctx context.Context, t *testing.T, c *Client, tableName s
 	return columns.String
 }
 
-func rowCount(ctx context.Context, t *testing.T, c *Client, tableName string) int {
+func rowCount(ctx context.Context, t *testing.T, c *Client, tableName, condition string) int {
 	t.Helper()
 	var count int
-	require.NoError(t, c.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+sanitizeTable(tableName)).Scan(&count))
+	require.NoError(t, c.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+sanitizeTable(tableName)+" WHERE "+condition).Scan(&count))
+	return count
+}
+
+func countNil(values []*string) int {
+	count := 0
+	for _, value := range values {
+		if value == nil {
+			count++
+		}
+	}
 	return count
 }
