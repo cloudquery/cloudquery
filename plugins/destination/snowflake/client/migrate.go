@@ -90,8 +90,8 @@ func (c *Client) autoMigrateTable(ctx context.Context, table, existingTable *sch
 			}
 		}
 
-		replacesPKs := addPKs && len(existingTable.PrimaryKeys()) > 0 && !addsPrimaryKeyColumn(changes)
-		if dropPKs || replacesPKs {
+		replacesPKs := addPKs && len(existingTable.PrimaryKeys()) > 0
+		if (dropPKs || replacesPKs) && !addsPrimaryKeyColumn(changes) {
 			if err := c.alterTableDropPK(ctx, table.Name); err != nil {
 				return err
 			}

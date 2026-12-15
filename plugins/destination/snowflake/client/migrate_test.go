@@ -145,6 +145,29 @@ func TestMigrateRemovePrimaryKeyColumn(t *testing.T) {
 	}
 }
 
+func TestMigrateKeepsPrimaryKeyWhenNewKeyColumnFails(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	c := newLiveTestClient(t, snowflakeTestDSN(t))
+
+	oldTable := &schema.Table{
+		Name: "cq_test_migrate_pk_new_column_" + strings.ReplaceAll(uuid.NewString(), "-", ""),
+		Columns: []schema.Column{
+			{Name: "id", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+			{Name: "region", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+		},
+	}
+	t.Cleanup(func() { require.NoError(t, c.dropTable(context.Background(), oldTable.Name)) })
+	require.NoError(t, c.MigrateTables(ctx, message.WriteMigrateTables{{Table: oldTable}}))
+
+	newTable := oldTable.Copy(nil)
+	newTable.Columns[1].PrimaryKey = false
+	newTable.Columns = append(newTable.Columns, schema.Column{Name: "policy_id", Type: arrow.BinaryTypes.String, PrimaryKey: true})
+	require.Error(t, c.MigrateTables(ctx, message.WriteMigrateTables{{Table: newTable}}))
+
+	require.Equal(t, "ID,REGION", primaryKeyColumns(ctx, t, c, oldTable.Name))
+}
+
 func newLiveTestClient(t *testing.T, dsn string) *Client {
 	t.Helper()
 	ctx := context.Background()
