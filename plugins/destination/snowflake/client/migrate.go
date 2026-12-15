@@ -74,6 +74,14 @@ func (c *Client) MigrateTables(ctx context.Context, msgs message.WriteMigrateTab
 }
 
 func (c *Client) autoMigrateTable(ctx context.Context, table, existingTable *schema.Table, uniques constraintMap, changes []schema.TableColumnChange) error {
+	for _, change := range changes {
+		if change.Type == schema.TableColumnChangeTypeRemove && change.Previous.PrimaryKey && change.Previous.NotNull {
+			if err := c.alterColumnDropNotNull(ctx, table.Name, change.Previous); err != nil {
+				return err
+			}
+		}
+	}
+
 	// Special PK handling: Drop PK first, add all PKs together after
 	{
 		var dropPKs, addPKs bool
@@ -109,14 +117,8 @@ func (c *Client) autoMigrateTable(ctx context.Context, table, existingTable *sch
 	for _, change := range changes {
 		//exhaustive:enforce
 		switch change.Type {
-		case schema.TableColumnChangeTypeUnknown, schema.TableColumnChangeTypeMoveToCQOnly:
+		case schema.TableColumnChangeTypeUnknown, schema.TableColumnChangeTypeMoveToCQOnly, schema.TableColumnChangeTypeRemove:
 			continue
-		case schema.TableColumnChangeTypeRemove:
-			if change.Previous.PrimaryKey && change.Previous.NotNull {
-				if err := c.alterColumnDropNotNull(ctx, table.Name, change.Previous); err != nil {
-					return err
-				}
-			}
 		case schema.TableColumnChangeTypeRemoveUniqueConstraint:
 			if err := c.alterColumnDropUniqueConstraint(ctx, table, uniques, change); err != nil {
 				return err

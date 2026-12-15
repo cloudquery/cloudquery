@@ -203,6 +203,37 @@ func insertStringRows(ctx context.Context, c *Client, table *schema.Table, rows 
 	return c.WriteTableBatch(ctx, table.Name, message.WriteInserts{{Record: record}})
 }
 
+func TestMigrateDropsNotNullWhenPrimaryKeyStepFails(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	c := newLiveTestClient(t, snowflakeTestDSN(t))
+
+	oldTable := &schema.Table{
+		Name: "cq_test_migrate_pk_remove_fails_" + strings.ReplaceAll(uuid.NewString(), "-", ""),
+		Columns: []schema.Column{
+			{Name: "id", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+			{Name: "region", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+		},
+	}
+	t.Cleanup(func() { require.NoError(t, c.dropTable(context.Background(), oldTable.Name)) })
+	require.NoError(t, c.MigrateTables(ctx, message.WriteMigrateTables{{Table: oldTable}}))
+	require.True(t, columnNotNull(ctx, t, c, oldTable.Name, "ID"))
+
+	newTable := oldTable.Copy(nil)
+	newTable.Columns = append(newTable.Columns[1:], schema.Column{Name: "policy_id", Type: arrow.BinaryTypes.String, PrimaryKey: true})
+	require.Error(t, c.MigrateTables(ctx, message.WriteMigrateTables{{Table: newTable}}))
+
+	require.False(t, columnNotNull(ctx, t, c, oldTable.Name, "ID"))
+}
+
+func columnNotNull(ctx context.Context, t *testing.T, c *Client, tableName, column string) bool {
+	t.Helper()
+	query := `DESC TABLE ` + sanitizeTable(tableName) + ` ->> SELECT "null?" FROM $1 WHERE "name" = '` + column + `'`
+	var nullable string
+	require.NoError(t, c.db.QueryRowContext(ctx, query).Scan(&nullable))
+	return nullable == "N"
+}
+
 func primaryKeyColumns(ctx context.Context, t *testing.T, c *Client, tableName string) string {
 	t.Helper()
 	query := `SHOW PRIMARY KEYS IN TABLE ` + sanitizeTable(tableName) + ` ->> SELECT LISTAGG("column_name", ',') WITHIN GROUP (ORDER BY "column_name") FROM $1`
