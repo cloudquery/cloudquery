@@ -173,7 +173,7 @@ func TestAssessTablesPrimaryKeyConstraintChanges(t *testing.T) {
 		finding := assessTable(t, plugin.TablePair{Old: oldTable, New: newTable})
 		require.Equal(t, plugin.AssessCategoryAutomaticallyMigratable, finding.Category)
 		require.Equal(t, "drops the primary key", finding.Columns[0].SafeModeBehavior)
-		require.Equal(t, "drops the primary key", finding.Columns[1].SafeModeBehavior)
+		require.Equal(t, "drops the primary key, drops the not null constraint", finding.Columns[1].SafeModeBehavior)
 	})
 
 	t.Run("primary key added to table without one", func(t *testing.T) {
@@ -191,9 +191,19 @@ func TestAssessTablesPrimaryKeyConstraintChanges(t *testing.T) {
 		newTable := oldTable.Copy(nil)
 		newTable.Columns = newTable.Columns[:1]
 
-		finding := assessTable(t, plugin.TablePair{Old: oldTable, New: newTable})
-		require.Equal(t, plugin.AssessCategoryAutomaticallyMigratable, finding.Category)
-		require.Equal(t, "keeps the column, new rows leave it empty, "+behaviorReplacePK, finding.Columns[0].SafeModeBehavior)
+		require.Equal(t, plugin.TableFinding{
+			TableName:          "test_table",
+			Category:           plugin.AssessCategoryManualMigrationRequired,
+			SafeModeBehavior:   behaviorRejectChanges,
+			ForcedModeBehavior: behaviorRecreateTable,
+			Columns: []plugin.ColumnFinding{{
+				ColumnName:         "region",
+				Category:           plugin.AssessCategoryManualMigrationRequired,
+				OldType:            "text",
+				SafeModeBehavior:   behaviorRejectChanges,
+				ForcedModeBehavior: behaviorRecreateTable,
+			}},
+		}, assessTable(t, plugin.TablePair{Old: oldTable, New: newTable}))
 	})
 }
 
