@@ -104,12 +104,14 @@ func TestMigrateRemovePrimaryKeyColumn(t *testing.T) {
 	dsn := snowflakeTestDSN(t)
 
 	for _, tc := range []struct {
-		name         string
-		force        bool
-		expectedRows int
+		name            string
+		force           bool
+		repeatMigration bool
 	}{
-		{name: "safe", force: false, expectedRows: 2},
-		{name: "forced", force: true, expectedRows: 0},
+		{name: "safe, not null key", force: false},
+		{name: "forced, not null key", force: true},
+		{name: "safe, nullable key after repeat migration", force: false, repeatMigration: true},
+		{name: "forced, nullable key after repeat migration", force: true, repeatMigration: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -125,17 +127,20 @@ func TestMigrateRemovePrimaryKeyColumn(t *testing.T) {
 			}
 			t.Cleanup(func() { require.NoError(t, c.dropTable(context.Background(), oldTable.Name)) })
 			require.NoError(t, c.MigrateTables(ctx, message.WriteMigrateTables{{Table: oldTable}}))
+			if tc.repeatMigration {
+				require.NoError(t, c.MigrateTables(ctx, message.WriteMigrateTables{{Table: oldTable.Copy(nil)}}))
+			}
 			require.NoError(t, insertStringRows(ctx, c, oldTable, [][]*string{{new("event-1"), new("us-east-1")}, {new("event-2"), new("eu-west-1")}}))
 
 			newTable := oldTable.Copy(nil)
 			newTable.Columns = newTable.Columns[1:]
-			err := c.MigrateTables(ctx, message.WriteMigrateTables{{Table: newTable, MigrateForce: tc.force}})
-			if tc.force {
-				require.NoError(t, err)
-			} else {
-				require.ErrorContains(t, err, "Can't migrate tables automatically")
+			for range 2 {
+				require.NoError(t, c.MigrateTables(ctx, message.WriteMigrateTables{{Table: newTable.Copy(nil), MigrateForce: tc.force}}))
+				require.Equal(t, "REGION", primaryKeyColumns(ctx, t, c, newTable.Name))
 			}
-			require.Equal(t, tc.expectedRows, rowCount(ctx, t, c, newTable.Name, "TRUE"))
+			require.NoError(t, insertStringRows(ctx, c, newTable, [][]*string{{new("ap-south-1")}}))
+			require.Equal(t, 3, rowCount(ctx, t, c, newTable.Name, "TRUE"))
+			require.Equal(t, 1, rowCount(ctx, t, c, newTable.Name, `"ID" IS NULL`))
 		})
 	}
 }

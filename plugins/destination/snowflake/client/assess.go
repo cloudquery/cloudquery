@@ -39,7 +39,7 @@ func (*Client) assessTable(pair plugin.TablePair) plugin.TableFinding {
 
 	oldTable := normalizeTable(pair.Old)
 	newTable := normalizeTable(pair.New)
-	changes := withNotNullKeyColumns(getTableChangesCaseInsensitive(newTable, oldTable))
+	changes := getTableChangesCaseInsensitive(newTable, oldTable)
 	tableAutoMigratable := canAutoMigrate(changes)
 
 	var finding plugin.TableFinding
@@ -84,15 +84,6 @@ func migrationFailsFinding(name string, changes []schema.TableColumnChange, oldT
 		})
 	}
 	return finding
-}
-
-func withNotNullKeyColumns(changes []schema.TableColumnChange) []schema.TableColumnChange {
-	for i := range changes {
-		if changes[i].Previous.PrimaryKey {
-			changes[i].Previous.NotNull = true
-		}
-	}
-	return changes
 }
 
 func normalizeTable(table *schema.Table) *schema.Table {
@@ -181,6 +172,9 @@ func autoMigrationBehavior(change schema.TableColumnChange, oldTable, newTable *
 		actions = append(actions, "adds the column")
 	case schema.TableColumnChangeTypeRemove:
 		actions = append(actions, "keeps the column, new rows leave it empty")
+		if change.Previous.PrimaryKey {
+			actions = append(actions, primaryKeyBehavior(oldTable, newTable))
+		}
 	case schema.TableColumnChangeTypeRemoveUniqueConstraint:
 		actions = append(actions, "drops the unique constraint")
 	case schema.TableColumnChangeTypeUpdate:
