@@ -193,7 +193,18 @@
         "storage_account": {
           "type": "string",
           "minLength": 1,
+          "pattern": "^[a-zA-Z0-9-]+$",
           "description": "Storage account where to sync the files."
+        },
+        "cloud": {
+          "type": "string",
+          "enum": [
+            "public",
+            "usgovernment",
+            "china"
+          ],
+          "description": "Azure cloud of the storage account: `public`, `usgovernment` or `china`.\nIt sets the blob service URL. For `usgovernment` and `china`, it also sets the Microsoft Entra authority host.",
+          "default": "public"
         },
         "container": {
           "type": "string",

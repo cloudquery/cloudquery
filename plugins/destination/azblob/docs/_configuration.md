@@ -22,6 +22,7 @@ spec:
       # max_row_group_length: 1048576 # 1024 * 1024 rows
 
     # Optional parameters
+    # cloud: "public" # options: public, usgovernment, china
     # compression: "" # options: gzip
     # no_rotate: false
     # batch_size: 10000

@@ -32,6 +32,10 @@ This is the (nested) spec used by the Azure blob destination Plugin.
 
   Storage account where to sync the files.
 
+- `cloud` (`string`) (optional) (default: `public`)
+
+  Azure cloud of the storage account. Supported values are `public`, `usgovernment` (Azure Government) and `china` (Azure China). It sets the blob service URL (for example `https://<storage_account>.blob.core.usgovcloudapi.net`). For `usgovernment` and `china`, it also sets the Microsoft Entra authority host.
+
 - `container` (`string`) (required)
 
   Storage container inside the storage account where to sync the files.

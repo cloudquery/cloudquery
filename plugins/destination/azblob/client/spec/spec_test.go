@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/cloud"
 	"github.com/cloudquery/filetypes/v4"
 	"github.com/cloudquery/plugin-sdk/v4/configtype"
 	"github.com/google/go-cmp/cmp"
@@ -27,11 +28,11 @@ func TestSpec_SetDefaults(t *testing.T) {
 
 		{
 			Give: Spec{Path: "test/path", FileSpec: filetypes.FileSpec{Format: "json"}},
-			Want: Spec{Path: "test/path", FileSpec: filetypes.FileSpec{Format: "json"}, BatchSize: int64Ptr(10000), BatchSizeBytes: int64Ptr(50 * 1024 * 1024), BatchTimeout: &dur30},
+			Want: Spec{Path: "test/path", FileSpec: filetypes.FileSpec{Format: "json"}, Cloud: CloudPublic, BatchSize: int64Ptr(10000), BatchSizeBytes: int64Ptr(50 * 1024 * 1024), BatchTimeout: &dur30},
 		},
 		{
 			Give: Spec{Path: "test/path", FileSpec: filetypes.FileSpec{Format: "json"}, NoRotate: true},
-			Want: Spec{Path: "test/path", FileSpec: filetypes.FileSpec{Format: "json"}, NoRotate: true, BatchSize: int64Ptr(0), BatchSizeBytes: int64Ptr(0), BatchTimeout: &dur0},
+			Want: Spec{Path: "test/path", FileSpec: filetypes.FileSpec{Format: "json"}, NoRotate: true, Cloud: CloudPublic, BatchSize: int64Ptr(0), BatchSizeBytes: int64Ptr(0), BatchTimeout: &dur0},
 		},
 	}
 	for _, tc := range cases {
@@ -100,5 +101,82 @@ func TestSpec_BlobName(t *testing.T) {
 		}
 		require.NoError(t, err, "table %q", tc.Table)
 		require.Equal(t, tc.Want, got)
+	}
+}
+
+func TestSpec_ServiceURL(t *testing.T) {
+	cases := []struct {
+		Cloud Cloud
+		Want  string
+	}{
+		{Cloud: "", Want: "https://cqazblobtests.blob.core.windows.net"},
+		{Cloud: CloudPublic, Want: "https://cqazblobtests.blob.core.windows.net"},
+		{Cloud: CloudUSGovernment, Want: "https://cqazblobtests.blob.core.usgovcloudapi.net"},
+		{Cloud: CloudChina, Want: "https://cqazblobtests.blob.core.chinacloudapi.cn"},
+	}
+	for _, tc := range cases {
+		t.Run(string(tc.Cloud), func(t *testing.T) {
+			s := Spec{StorageAccount: storageAccount, Cloud: tc.Cloud}
+			require.Equal(t, tc.Want, s.ServiceURL())
+		})
+	}
+}
+
+func TestCloud_Configuration(t *testing.T) {
+	require.Equal(t, cloud.Configuration{}, Cloud("").Configuration())
+	require.Equal(t, cloud.Configuration{}, CloudPublic.Configuration())
+	require.Equal(t, cloud.AzureGovernment, CloudUSGovernment.Configuration())
+	require.Equal(t, cloud.AzureChina, CloudChina.Configuration())
+}
+
+func TestSpec_ValidateCloud(t *testing.T) {
+	cases := []struct {
+		Cloud   Cloud
+		WantErr bool
+	}{
+		{Cloud: ""},
+		{Cloud: CloudPublic},
+		{Cloud: CloudUSGovernment},
+		{Cloud: CloudChina},
+		{Cloud: "germany", WantErr: true},
+		{Cloud: "https://attacker.example", WantErr: true},
+	}
+	for _, tc := range cases {
+		t.Run(string(tc.Cloud), func(t *testing.T) {
+			s := Spec{Path: "test/path", FileSpec: filetypes.FileSpec{Format: "json"}, StorageAccount: storageAccount, Container: container, Cloud: tc.Cloud}
+			err := s.Validate()
+			if tc.WantErr {
+				require.ErrorContains(t, err, "`cloud`")
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestSpec_ValidateStorageAccount(t *testing.T) {
+	cases := []struct {
+		StorageAccount string
+		WantErr        bool
+	}{
+		{StorageAccount: "cqazblobtests"},
+		{StorageAccount: "CQAzBlobTests"},
+		{StorageAccount: "cqazblobtests-internetrouting"},
+		{StorageAccount: "internal-host/x#", WantErr: true},
+		{StorageAccount: "user@internal-host", WantErr: true},
+		{StorageAccount: "internal-host:443", WantErr: true},
+		{StorageAccount: "evil.example", WantErr: true},
+		{StorageAccount: "evil\n", WantErr: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.StorageAccount, func(t *testing.T) {
+			s := Spec{Path: "test/path", FileSpec: filetypes.FileSpec{Format: "json"}, StorageAccount: tc.StorageAccount, Container: container}
+			err := s.Validate()
+			if tc.WantErr {
+				require.ErrorContains(t, err, "`storage_account`")
+			} else {
+				require.NoError(t, err)
+			}
+		})
 	}
 }

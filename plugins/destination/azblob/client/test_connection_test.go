@@ -188,7 +188,7 @@ func TestConnectionTesterCredentialErrors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			original := newCredential
 			t.Cleanup(func() { newCredential = original })
-			newCredential = func() (azcore.TokenCredential, error) {
+			newCredential = func(spec.Cloud) (azcore.TokenCredential, error) {
 				return azidentity.NewChainedTokenCredential([]azcore.TokenCredential{fakeCredential{err: tc.chainErr}}, nil)
 			}
 

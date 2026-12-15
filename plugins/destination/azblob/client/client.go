@@ -21,9 +21,17 @@ import (
 
 const storageScope = "https://storage.azure.com/.default"
 
-var newCredential = func() (azcore.TokenCredential, error) {
-	return azidentity.NewDefaultAzureCredential(nil)
+var newCredential = func(azureCloud spec.Cloud) (azcore.TokenCredential, error) {
+	return azidentity.NewDefaultAzureCredential(credentialOptions(azureCloud))
 }
+
+func credentialOptions(azureCloud spec.Cloud) *azidentity.DefaultAzureCredentialOptions {
+	return &azidentity.DefaultAzureCredentialOptions{
+		ClientOptions: azcore.ClientOptions{Cloud: azureCloud.Configuration()},
+	}
+}
+
+var newStorageClient = azblob.NewClient
 
 var (
 	errCredentialFailed    = errors.New("failed to authenticate with Azure")
@@ -72,14 +80,14 @@ func New(ctx context.Context, logger zerolog.Logger, s []byte, opts plugin.NewCl
 		return c, nil
 	}
 
-	cred, err := newCredential()
+	cred, err := newCredential(c.spec.Cloud)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errCredentialFailed, err)
 	}
 	if _, err := cred.GetToken(ctx, policy.TokenRequestOptions{Scopes: []string{storageScope}}); err != nil {
 		return nil, fmt.Errorf("%w: %w", errCredentialFailed, err)
 	}
-	c.storageClient, err = azblob.NewClient("https://"+c.spec.StorageAccount+".blob.core.windows.net", cred, nil)
+	c.storageClient, err = newStorageClient(c.spec.ServiceURL(), cred, nil)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errStorageClientFailed, err)
 	}
