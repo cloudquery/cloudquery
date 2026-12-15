@@ -86,7 +86,7 @@ func TestMigrateRemoveColumnFromPrimaryKey(t *testing.T) {
 			}
 			t.Cleanup(func() { require.NoError(t, c.dropTable(context.Background(), oldTable.Name)) })
 			require.NoError(t, c.MigrateTables(ctx, message.WriteMigrateTables{{Table: oldTable}}))
-			require.NoError(t, insertStringRows(ctx, c, oldTable, [][]string{{"event-1", "us-east-1"}, {"event-2", "eu-west-1"}}))
+			require.NoError(t, insertStringRows(ctx, c, oldTable, [][]*string{{new("event-1"), new("us-east-1")}, {new("event-2"), new("eu-west-1")}}))
 
 			newTable := oldTable.Copy(nil)
 			newTable.Columns[0].PrimaryKey = false
@@ -94,7 +94,7 @@ func TestMigrateRemoveColumnFromPrimaryKey(t *testing.T) {
 				require.NoError(t, c.MigrateTables(ctx, message.WriteMigrateTables{{Table: newTable.Copy(nil), MigrateForce: tc.force}}))
 				require.Equal(t, "REGION", primaryKeyColumns(ctx, t, c, newTable.Name))
 			}
-			require.Equal(t, 2, rowCount(ctx, t, c, newTable.Name))
+			require.Equal(t, 2, rowCount(ctx, t, c, newTable.Name, "TRUE"))
 		})
 	}
 }
