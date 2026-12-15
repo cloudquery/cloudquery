@@ -26,10 +26,12 @@ func TestMigrateAddExistingColumnToPrimaryKey(t *testing.T) {
 		name            string
 		force           bool
 		subscriptionIDs []*string
+		keyNotNull      bool
 	}{
 		{name: "safe", force: false, subscriptionIDs: []*string{new("sub-a"), new("sub-b")}},
 		{name: "forced", force: true, subscriptionIDs: []*string{new("sub-a"), new("sub-b")}},
 		{name: "null subscription_id", force: false, subscriptionIDs: []*string{new("sub-a"), nil}},
+		{name: "source marks key columns not null", force: false, subscriptionIDs: []*string{new("sub-a"), new("sub-b")}, keyNotNull: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -40,7 +42,7 @@ func TestMigrateAddExistingColumnToPrimaryKey(t *testing.T) {
 				Name: "cq_test_migrate_pk_join_" + strings.ReplaceAll(uuid.NewString(), "-", ""),
 				Columns: []schema.Column{
 					{Name: "subscription_id", Type: arrow.BinaryTypes.String},
-					{Name: "id", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+					{Name: "id", Type: arrow.BinaryTypes.String, PrimaryKey: true, NotNull: tc.keyNotNull},
 				},
 			}
 			t.Cleanup(func() { require.NoError(t, c.dropTable(context.Background(), oldTable.Name)) })
@@ -52,9 +54,12 @@ func TestMigrateAddExistingColumnToPrimaryKey(t *testing.T) {
 
 			newTable := oldTable.Copy(nil)
 			newTable.Columns[0].PrimaryKey = true
-			require.NoError(t, c.MigrateTables(ctx, message.WriteMigrateTables{{Table: newTable, MigrateForce: tc.force}}))
+			newTable.Columns[0].NotNull = tc.keyNotNull
+			for range 2 {
+				require.NoError(t, c.MigrateTables(ctx, message.WriteMigrateTables{{Table: newTable.Copy(nil), MigrateForce: tc.force}}))
+				require.Equal(t, "ID,SUBSCRIPTION_ID", primaryKeyColumns(ctx, t, c, newTable.Name))
+			}
 
-			require.Equal(t, "ID,SUBSCRIPTION_ID", primaryKeyColumns(ctx, t, c, newTable.Name))
 			require.Equal(t, 2, rowCount(ctx, t, c, newTable.Name, "TRUE"))
 			require.Equal(t, countNil(tc.subscriptionIDs), rowCount(ctx, t, c, newTable.Name, `"SUBSCRIPTION_ID" IS NULL`))
 		})

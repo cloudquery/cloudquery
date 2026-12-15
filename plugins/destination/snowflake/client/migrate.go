@@ -351,7 +351,7 @@ func getTableChangesCaseInsensitive(t, old *schema.Table) []schema.TableColumnCh
 		}
 
 		// Column type or options (e.g. PK, Not Null) changed in the new table definition
-		if !arrow.TypeEqual(c.Type, otherColumn.Type) || c.NotNull != otherColumn.NotNull || c.PrimaryKey != otherColumn.PrimaryKey {
+		if !arrow.TypeEqual(c.Type, otherColumn.Type) || notNullChanged(c, *otherColumn) || c.PrimaryKey != otherColumn.PrimaryKey {
 			changes = append(changes, schema.TableColumnChange{
 				Type:       schema.TableColumnChangeTypeUpdate,
 				ColumnName: c.Name,
@@ -380,6 +380,11 @@ func getTableChangesCaseInsensitive(t, old *schema.Table) []schema.TableColumnCh
 		}
 	}
 	return changes
+}
+
+func notNullChanged(current, previous schema.Column) bool {
+	addsNotNullToPrimaryKey := current.PrimaryKey && current.NotNull && !previous.NotNull
+	return current.NotNull != previous.NotNull && !addsNotNullToPrimaryKey
 }
 
 // findColumn is the case-insensitive version of schema.ColumnList.Get

@@ -231,6 +231,22 @@ func TestAssessTablesExistingColumnJoinsPrimaryKey(t *testing.T) {
 	}, assessTable(t, plugin.TablePair{Old: oldTable, New: newTable}))
 }
 
+func TestAssessTablesNotNullAddedToPrimaryKeyColumn(t *testing.T) {
+	oldTable := &schema.Table{Name: "test_table", Columns: schema.ColumnList{
+		{Name: "subscription_id", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+		{Name: "id", Type: arrow.BinaryTypes.String, PrimaryKey: true, NotNull: true},
+	}}
+	newTable := oldTable.Copy(nil)
+	newTable.Columns[0].NotNull = true
+
+	require.Equal(t, plugin.TableFinding{
+		TableName:          "test_table",
+		Category:           plugin.AssessCategoryNoChange,
+		SafeModeBehavior:   behaviorNoChange,
+		ForcedModeBehavior: behaviorNoChange,
+	}, assessTable(t, plugin.TablePair{Old: oldTable, New: newTable}))
+}
+
 func TestAssessTablesMixedChangesRecreateTable(t *testing.T) {
 	oldTable := &schema.Table{Name: "test_table", Columns: schema.ColumnList{
 		{Name: "id", Type: arrow.BinaryTypes.String, PrimaryKey: true},
