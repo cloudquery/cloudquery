@@ -125,7 +125,7 @@ func TestMigrateRemovePrimaryKeyColumn(t *testing.T) {
 			}
 			t.Cleanup(func() { require.NoError(t, c.dropTable(context.Background(), oldTable.Name)) })
 			require.NoError(t, c.MigrateTables(ctx, message.WriteMigrateTables{{Table: oldTable}}))
-			require.NoError(t, insertStringRows(ctx, c, oldTable, [][]string{{"event-1", "us-east-1"}, {"event-2", "eu-west-1"}}))
+			require.NoError(t, insertStringRows(ctx, c, oldTable, [][]*string{{new("event-1"), new("us-east-1")}, {new("event-2"), new("eu-west-1")}}))
 
 			newTable := oldTable.Copy(nil)
 			newTable.Columns = newTable.Columns[1:]
@@ -135,7 +135,7 @@ func TestMigrateRemovePrimaryKeyColumn(t *testing.T) {
 			} else {
 				require.ErrorContains(t, err, "Can't migrate tables automatically")
 			}
-			require.Equal(t, tc.expectedRows, rowCount(ctx, t, c, newTable.Name))
+			require.Equal(t, tc.expectedRows, rowCount(ctx, t, c, newTable.Name, "TRUE"))
 		})
 	}
 }
