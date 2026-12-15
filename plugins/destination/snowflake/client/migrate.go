@@ -96,14 +96,8 @@ func (c *Client) autoMigrateTable(ctx context.Context, table, existingTable *sch
 				return err
 			}
 		}
-		if addPKs { // PKs are being added, so let's add all of them
-			pkCols := []string{}
-			for _, col := range table.Columns {
-				if col.PrimaryKey {
-					pkCols = append(pkCols, col.Name)
-				}
-			}
-			if len(pkCols) > 0 {
+		if addPKs || dropPKs {
+			if pkCols := table.PrimaryKeys(); len(pkCols) > 0 {
 				if err := c.alterTableAddPK(ctx, table.Name, pkCols); err != nil {
 					summary := schema.GetChangesSummary(map[string][]schema.TableColumnChange{table.Name: changes})
 					return fmt.Errorf("\nCan't migrate this table automatically, migrate manually or consider using 'migrate_mode: forced'. Changes for table:\n\n%s\nError encountered while auto migrating: %v", summary, err)
@@ -115,8 +109,14 @@ func (c *Client) autoMigrateTable(ctx context.Context, table, existingTable *sch
 	for _, change := range changes {
 		//exhaustive:enforce
 		switch change.Type {
-		case schema.TableColumnChangeTypeUnknown, schema.TableColumnChangeTypeMoveToCQOnly, schema.TableColumnChangeTypeRemove:
+		case schema.TableColumnChangeTypeUnknown, schema.TableColumnChangeTypeMoveToCQOnly:
 			continue
+		case schema.TableColumnChangeTypeRemove:
+			if change.Previous.PrimaryKey && change.Previous.NotNull {
+				if err := c.alterColumnDropNotNull(ctx, table.Name, change.Previous); err != nil {
+					return err
+				}
+			}
 		case schema.TableColumnChangeTypeRemoveUniqueConstraint:
 			if err := c.alterColumnDropUniqueConstraint(ctx, table, uniques, change); err != nil {
 				return err
@@ -290,7 +290,7 @@ func canAutoMigrate(changes []schema.TableColumnChange) bool {
 				return false
 			}
 		case schema.TableColumnChangeTypeRemove:
-			if change.Previous.NotNull {
+			if change.Previous.NotNull && !change.Previous.PrimaryKey {
 				return false
 			}
 		case schema.TableColumnChangeTypeMoveToCQOnly, schema.TableColumnChangeTypeRemoveUniqueConstraint:

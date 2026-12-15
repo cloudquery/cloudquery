@@ -115,7 +115,7 @@ func columnFinding(change schema.TableColumnChange, oldTable, newTable *schema.T
 		finding.Category = plugin.AssessCategoryManualMigrationRequired
 	}
 	if tableAutoMigratable {
-		finding.SafeModeBehavior = autoMigrationBehavior(change, oldTable)
+		finding.SafeModeBehavior = autoMigrationBehavior(change, oldTable, newTable)
 		finding.ForcedModeBehavior = finding.SafeModeBehavior
 	} else {
 		finding.SafeModeBehavior = behaviorRejectChanges
@@ -165,7 +165,7 @@ func snowflakeColumnType(table *schema.Table, columnName string) string {
 	return SchemaTypeToSnowflake(column.Type)
 }
 
-func autoMigrationBehavior(change schema.TableColumnChange, oldTable *schema.Table) string {
+func autoMigrationBehavior(change schema.TableColumnChange, oldTable, newTable *schema.Table) string {
 	var actions []string
 	switch change.Type {
 	case schema.TableColumnChangeTypeAdd:
@@ -173,20 +173,28 @@ func autoMigrationBehavior(change schema.TableColumnChange, oldTable *schema.Tab
 	case schema.TableColumnChangeTypeRemove:
 		actions = append(actions, "keeps the column, new rows leave it empty")
 		if change.Previous.PrimaryKey {
-			actions = append(actions, "drops the primary key")
+			actions = append(actions, primaryKeyBehavior(oldTable, newTable))
 		}
 	case schema.TableColumnChangeTypeRemoveUniqueConstraint:
 		actions = append(actions, "drops the unique constraint")
 	case schema.TableColumnChangeTypeUpdate:
-		switch {
-		case change.Current.PrimaryKey && !change.Previous.PrimaryKey && len(oldTable.PrimaryKeys()) > 0:
-			actions = append(actions, behaviorReplacePK)
-		case change.Previous.PrimaryKey != change.Current.PrimaryKey:
-			actions = append(actions, "updates the primary key")
+		if change.Previous.PrimaryKey != change.Current.PrimaryKey {
+			actions = append(actions, primaryKeyBehavior(oldTable, newTable))
 		}
 		if change.Previous.NotNull && !change.Current.NotNull {
 			actions = append(actions, "drops the not null constraint")
 		}
 	}
 	return strings.Join(actions, ", ")
+}
+
+func primaryKeyBehavior(oldTable, newTable *schema.Table) string {
+	switch {
+	case len(newTable.PrimaryKeys()) == 0:
+		return "drops the primary key"
+	case len(oldTable.PrimaryKeys()) == 0:
+		return "adds the primary key"
+	default:
+		return behaviorReplacePK
+	}
 }
