@@ -160,14 +160,13 @@ func TestSpec_ValidateStorageAccount(t *testing.T) {
 		WantErr        bool
 	}{
 		{StorageAccount: "cqazblobtests"},
-		{StorageAccount: "abc"},
-		{StorageAccount: "abcdefghijklmnopqrstuvwx"},
-		{StorageAccount: "ab", WantErr: true},
-		{StorageAccount: "abcdefghijklmnopqrstuvwxy", WantErr: true},
-		{StorageAccount: "CQAzBlob"},
-		{StorageAccount: "cq-azblob", WantErr: true},
+		{StorageAccount: "CQAzBlobTests"},
+		{StorageAccount: "cqazblobtests-internetrouting"},
 		{StorageAccount: "internal-host/x#", WantErr: true},
+		{StorageAccount: "user@internal-host", WantErr: true},
+		{StorageAccount: "internal-host:443", WantErr: true},
 		{StorageAccount: "evil.example", WantErr: true},
+		{StorageAccount: "evil\n", WantErr: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.StorageAccount, func(t *testing.T) {

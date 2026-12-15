@@ -13,10 +13,10 @@ type Spec struct {
 	filetypes.FileSpec
 
 	// Storage account where to sync the files.
-	StorageAccount string `json:"storage_account,omitempty" jsonschema:"required,minLength=1,pattern=^[a-zA-Z0-9]{3\\,24}$"`
+	StorageAccount string `json:"storage_account,omitempty" jsonschema:"required,minLength=1,pattern=^[a-zA-Z0-9-]+$"`
 
 	// Azure cloud of the storage account: `public`, `usgovernment` or `china`.
-	// It sets the blob service URL and the Microsoft Entra authority host.
+	// It sets the blob service URL. For `usgovernment` and `china`, it also sets the Microsoft Entra authority host.
 	Cloud Cloud `json:"cloud,omitempty" jsonschema:"enum=public,enum=usgovernment,enum=china,default=public"`
 
 	// Storage container inside the storage account where to sync the files.
@@ -45,7 +45,7 @@ type Spec struct {
 	BatchTimeout *configtype.Duration `json:"batch_timeout" jsonschema:"default=30s"`
 }
 
-var storageAccountName = regexp.MustCompile(`^[a-zA-Z0-9]{3,24}$`)
+var storageAccountName = regexp.MustCompile(`^[a-zA-Z0-9-]+$`)
 
 func (s *Spec) SetDefaults() {
 	s.Cloud = s.Cloud.orDefault()
@@ -79,7 +79,7 @@ func (s *Spec) Validate() error {
 		return errors.New("`storage_account` is required")
 	}
 	if !storageAccountName.MatchString(s.StorageAccount) {
-		return errors.New("`storage_account` must be 3 to 24 letters and digits")
+		return errors.New("`storage_account` must contain only letters, digits and hyphens")
 	}
 	if len(s.Container) == 0 {
 		return errors.New("`container` is required")

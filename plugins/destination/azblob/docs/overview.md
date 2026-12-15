@@ -34,7 +34,7 @@ This is the (nested) spec used by the Azure blob destination Plugin.
 
 - `cloud` (`string`) (optional) (default: `public`)
 
-  Azure cloud of the storage account. Supported values are `public`, `usgovernment` (Azure Government) and `china` (Azure China). It sets the blob service URL (for example `https://<storage_account>.blob.core.usgovcloudapi.net`) and the Microsoft Entra authority host.
+  Azure cloud of the storage account. Supported values are `public`, `usgovernment` (Azure Government) and `china` (Azure China). It sets the blob service URL (for example `https://<storage_account>.blob.core.usgovcloudapi.net`). For `usgovernment` and `china`, it also sets the Microsoft Entra authority host.
 
 - `container` (`string`) (required)
 

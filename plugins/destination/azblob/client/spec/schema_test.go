@@ -91,6 +91,10 @@ func TestSpecJSONSchema(t *testing.T) {
 			Err:  true,
 		},
 		{
+			Name: "storage_account with a routing suffix",
+			Spec: `{"format": "csv", "path": "abc", "storage_account": "acct-internetrouting", "container": "c"}`,
+		},
+		{
 			Name: "storage_account with a host",
 			Spec: `{"format": "csv", "path": "abc", "storage_account": "internal-host/x#", "container": "c"}`,
 			Err:  true,
