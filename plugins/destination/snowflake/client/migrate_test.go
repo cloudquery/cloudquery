@@ -231,6 +231,49 @@ func TestMigrateSwapNotNullPrimaryKeyColumn(t *testing.T) {
 	}
 }
 
+func TestMigratePrimaryKeyChangeWithTypeChange(t *testing.T) {
+	t.Parallel()
+	dsn := snowflakeTestDSN(t)
+
+	for _, tc := range []struct {
+		name               string
+		force              bool
+		wantPrimaryKey     string
+		wantType           string
+		wantMigrationError bool
+	}{
+		{name: "safe", force: false, wantPrimaryKey: "ID", wantType: "NUMBER", wantMigrationError: true},
+		{name: "forced", force: true, wantPrimaryKey: "ID,SUBSCRIPTION_ID", wantType: "VARCHAR"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			c := newLiveTestClient(t, dsn)
+
+			oldTable := &schema.Table{
+				Name: "cq_test_migrate_pk_type_" + strings.ReplaceAll(uuid.NewString(), "-", ""),
+				Columns: []schema.Column{
+					{Name: "id", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+					{Name: "subscription_id", Type: arrow.PrimitiveTypes.Int64},
+				},
+			}
+			t.Cleanup(func() { require.NoError(t, c.dropTable(context.Background(), oldTable.Name)) })
+			require.NoError(t, c.MigrateTables(ctx, message.WriteMigrateTables{{Table: oldTable}}))
+
+			newTable := oldTable.Copy(nil)
+			newTable.Columns[1] = schema.Column{Name: "subscription_id", Type: arrow.BinaryTypes.String, PrimaryKey: true}
+			err := c.MigrateTables(ctx, message.WriteMigrateTables{{Table: newTable, MigrateForce: tc.force}})
+			if tc.wantMigrationError {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, tc.wantPrimaryKey, primaryKeyColumns(ctx, t, c, oldTable.Name))
+			require.Equal(t, tc.wantType, columnType(ctx, t, c, oldTable.Name, "SUBSCRIPTION_ID"))
+		})
+	}
+}
+
 func TestCanAutoMigratePrimaryKeyColumnRemoval(t *testing.T) {
 	removedNotNullKey := schema.TableColumnChange{
 		Type:       schema.TableColumnChangeTypeRemove,
@@ -251,12 +294,41 @@ func TestCanAutoMigratePrimaryKeyColumnRemoval(t *testing.T) {
 	require.False(t, canAutoMigrate([]schema.TableColumnChange{removedNotNullKey, addedKey}))
 }
 
+func TestCanAutoMigrateRejectsTypeChange(t *testing.T) {
+	joinsKeyWithNewType := schema.TableColumnChange{
+		Type:       schema.TableColumnChangeTypeUpdate,
+		ColumnName: "subscription_id",
+		Previous:   schema.Column{Name: "subscription_id", Type: arrow.PrimitiveTypes.Int64},
+		Current:    schema.Column{Name: "subscription_id", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+	}
+	dropsNotNullWithNewType := schema.TableColumnChange{
+		Type:       schema.TableColumnChangeTypeUpdate,
+		ColumnName: "subscription_id",
+		Previous:   schema.Column{Name: "subscription_id", Type: arrow.PrimitiveTypes.Int64, NotNull: true},
+		Current:    schema.Column{Name: "subscription_id", Type: arrow.BinaryTypes.String},
+	}
+	joinsKey := joinsKeyWithNewType
+	joinsKey.Previous.Type = arrow.BinaryTypes.String
+
+	require.False(t, canAutoMigrate([]schema.TableColumnChange{joinsKeyWithNewType}))
+	require.False(t, canAutoMigrate([]schema.TableColumnChange{dropsNotNullWithNewType}))
+	require.True(t, canAutoMigrate([]schema.TableColumnChange{joinsKey}))
+}
+
 func columnNotNull(ctx context.Context, t *testing.T, c *Client, tableName, column string) bool {
 	t.Helper()
 	query := `DESC TABLE ` + sanitizeTable(tableName) + ` ->> SELECT "null?" FROM $1 WHERE "name" = '` + column + `'`
 	var nullable string
 	require.NoError(t, c.db.QueryRowContext(ctx, query).Scan(&nullable))
 	return nullable == "N"
+}
+
+func columnType(ctx context.Context, t *testing.T, c *Client, tableName, column string) string {
+	t.Helper()
+	query := `DESC TABLE ` + sanitizeTable(tableName) + ` ->> SELECT SPLIT_PART("type", '(', 1) FROM $1 WHERE "name" = '` + column + `'`
+	var columnType string
+	require.NoError(t, c.db.QueryRowContext(ctx, query).Scan(&columnType))
+	return columnType
 }
 
 func primaryKeyColumns(ctx context.Context, t *testing.T, c *Client, tableName string) string {

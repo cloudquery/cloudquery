@@ -376,3 +376,27 @@ func TestAssessTablesPrimaryKeyColumnSwap(t *testing.T) {
 		"policy_id": plugin.AssessCategoryAutomaticallyMigratable,
 	}, categories)
 }
+
+func TestAssessTablesPrimaryKeyChangeWithTypeChange(t *testing.T) {
+	oldTable := &schema.Table{Name: "azure_subscriptions", Columns: schema.ColumnList{
+		{Name: "id", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+		{Name: "subscription_id", Type: arrow.PrimitiveTypes.Int64},
+	}}
+	newTable := oldTable.Copy(nil)
+	newTable.Columns[1] = schema.Column{Name: "subscription_id", Type: arrow.BinaryTypes.String, PrimaryKey: true}
+
+	require.Equal(t, plugin.TableFinding{
+		TableName:          "azure_subscriptions",
+		Category:           plugin.AssessCategoryManualMigrationRequired,
+		SafeModeBehavior:   behaviorRejectChanges,
+		ForcedModeBehavior: behaviorRecreateTable,
+		Columns: []plugin.ColumnFinding{{
+			ColumnName:         "subscription_id",
+			Category:           plugin.AssessCategoryManualMigrationRequired,
+			OldType:            "number",
+			NewType:            "text",
+			SafeModeBehavior:   behaviorRejectChanges,
+			ForcedModeBehavior: behaviorRecreateTable,
+		}},
+	}, assessTable(t, plugin.TablePair{Old: oldTable, New: newTable}))
+}

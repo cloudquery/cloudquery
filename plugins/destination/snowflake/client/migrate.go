@@ -305,6 +305,9 @@ func canAutoMigrateChange(change schema.TableColumnChange, changes []schema.Tabl
 	case schema.TableColumnChangeTypeMoveToCQOnly, schema.TableColumnChangeTypeRemoveUniqueConstraint:
 		return true
 	case schema.TableColumnChangeTypeUpdate:
+		if !arrow.TypeEqual(change.Previous.Type, change.Current.Type) {
+			return false
+		}
 		dropsNotNull := change.Previous.NotNull != change.Current.NotNull && !change.Current.NotNull
 		changesPrimaryKey := change.Previous.PrimaryKey != change.Current.PrimaryKey
 		return dropsNotNull || changesPrimaryKey
