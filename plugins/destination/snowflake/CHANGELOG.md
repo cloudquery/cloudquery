@@ -1,5 +1,14 @@
 # Changelog
 
+## [5.5.1](https://github.com/cloudquery/cloudquery/compare/plugins-destination-snowflake-v5.5.0...plugins-destination-snowflake-v5.5.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **deps:** Update module github.com/cloudquery/plugin-sdk/v4 to v4.100.3 ([#23913](https://github.com/cloudquery/cloudquery/issues/23913)) ([28af077](https://github.com/cloudquery/cloudquery/commit/28af077c03e47a776562c90876390deac2f5b56e))
+* Keep the last row for each primary key in a Snowflake MERGE batch ([#23903](https://github.com/cloudquery/cloudquery/issues/23903)) ([9e34d55](https://github.com/cloudquery/cloudquery/commit/9e34d55e284237873da579f7e817f291585cb641))
+* Migrate Snowflake primary key changes without losing the key or rows APO-2110 ([#23915](https://github.com/cloudquery/cloudquery/issues/23915)) ([187c9df](https://github.com/cloudquery/cloudquery/commit/187c9df88bd767094f979a62a3382b1478ff0816))
+
 ## [5.5.0](https://github.com/cloudquery/cloudquery/compare/plugins-destination-snowflake-v5.4.0...plugins-destination-snowflake-v5.5.0) (2026-12-04)
 
 
