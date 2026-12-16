@@ -55,7 +55,7 @@ func (c *Client) MigrateTables(ctx context.Context, msgs message.WriteMigrateTab
 			changes := getTableChangesCaseInsensitive(table, existingTable)
 			if canAutoMigrate(changes) {
 				c.logger.Info().Str("table", table.Name).Msg("Table exists, auto-migrating")
-				if err := c.autoMigrateTable(ctx, table, uniques, changes); err != nil {
+				if err := c.autoMigrateTable(ctx, table, existingTable, uniques, changes); err != nil {
 					return err
 				}
 			} else {
@@ -73,7 +73,15 @@ func (c *Client) MigrateTables(ctx context.Context, msgs message.WriteMigrateTab
 	return g.Wait()
 }
 
-func (c *Client) autoMigrateTable(ctx context.Context, table *schema.Table, uniques constraintMap, changes []schema.TableColumnChange) error {
+func (c *Client) autoMigrateTable(ctx context.Context, table, existingTable *schema.Table, uniques constraintMap, changes []schema.TableColumnChange) error {
+	for _, change := range changes {
+		if change.Type == schema.TableColumnChangeTypeRemove && change.Previous.PrimaryKey && change.Previous.NotNull {
+			if err := c.alterColumnDropNotNull(ctx, table.Name, change.Previous); err != nil {
+				return err
+			}
+		}
+	}
+
 	// Special PK handling: Drop PK first, add all PKs together after
 	{
 		var dropPKs, addPKs bool
@@ -90,19 +98,14 @@ func (c *Client) autoMigrateTable(ctx context.Context, table *schema.Table, uniq
 			}
 		}
 
-		if dropPKs {
+		replacesPKs := addPKs && len(existingTable.PrimaryKeys()) > 0
+		if (dropPKs || replacesPKs) && !addsPrimaryKeyColumn(changes) {
 			if err := c.alterTableDropPK(ctx, table.Name); err != nil {
 				return err
 			}
 		}
-		if addPKs { // PKs are being added, so let's add all of them
-			pkCols := []string{}
-			for _, col := range table.Columns {
-				if col.PrimaryKey {
-					pkCols = append(pkCols, col.Name)
-				}
-			}
-			if len(pkCols) > 0 {
+		if addPKs || dropPKs {
+			if pkCols := table.PrimaryKeys(); len(pkCols) > 0 {
 				if err := c.alterTableAddPK(ctx, table.Name, pkCols); err != nil {
 					summary := schema.GetChangesSummary(map[string][]schema.TableColumnChange{table.Name: changes})
 					return fmt.Errorf("\nCan't migrate this table automatically, migrate manually or consider using 'migrate_mode: forced'. Changes for table:\n\n%s\nError encountered while auto migrating: %v", summary, err)
@@ -282,34 +285,35 @@ func (*Client) nonAutoMigratableTables(tables schema.Tables, existingTables sche
 
 func canAutoMigrate(changes []schema.TableColumnChange) bool {
 	for _, change := range changes {
-		//exhaustive:enforce
-		switch change.Type {
-		case schema.TableColumnChangeTypeAdd:
-			if change.Current.NotNull {
-				return false
-			}
-		case schema.TableColumnChangeTypeRemove:
-			if change.Previous.NotNull {
-				return false
-			}
-		case schema.TableColumnChangeTypeMoveToCQOnly, schema.TableColumnChangeTypeRemoveUniqueConstraint:
-			continue
-		case schema.TableColumnChangeTypeUpdate:
-			if change.Previous.NotNull != change.Current.NotNull && !change.Current.NotNull {
-				// Support removing NOT NULL constraint
-				continue
-			}
-			if change.Previous.PrimaryKey != change.Current.PrimaryKey {
-				// Support adding or removing PRIMARY KEY constraints
-				continue
-			}
-
-			return false
-		default:
+		if !canAutoMigrateChange(change, changes) {
 			return false
 		}
 	}
 	return true
+}
+
+func canAutoMigrateChange(change schema.TableColumnChange, changes []schema.TableColumnChange) bool {
+	//exhaustive:enforce
+	switch change.Type {
+	case schema.TableColumnChangeTypeAdd:
+		return !change.Current.NotNull
+	case schema.TableColumnChangeTypeRemove:
+		if change.Previous.PrimaryKey {
+			return !addsPrimaryKeyColumn(changes)
+		}
+		return !change.Previous.NotNull
+	case schema.TableColumnChangeTypeMoveToCQOnly, schema.TableColumnChangeTypeRemoveUniqueConstraint:
+		return true
+	case schema.TableColumnChangeTypeUpdate:
+		if !arrow.TypeEqual(change.Previous.Type, change.Current.Type) {
+			return false
+		}
+		dropsNotNull := change.Previous.NotNull != change.Current.NotNull && !change.Current.NotNull
+		changesPrimaryKey := change.Previous.PrimaryKey != change.Current.PrimaryKey
+		return dropsNotNull || changesPrimaryKey
+	default:
+		return false
+	}
 }
 
 func sanitizeColumn(name string) string {
@@ -350,7 +354,7 @@ func getTableChangesCaseInsensitive(t, old *schema.Table) []schema.TableColumnCh
 		}
 
 		// Column type or options (e.g. PK, Not Null) changed in the new table definition
-		if !arrow.TypeEqual(c.Type, otherColumn.Type) || c.NotNull != otherColumn.NotNull || c.PrimaryKey != otherColumn.PrimaryKey {
+		if !arrow.TypeEqual(c.Type, otherColumn.Type) || notNullChanged(c, *otherColumn) || c.PrimaryKey != otherColumn.PrimaryKey {
 			changes = append(changes, schema.TableColumnChange{
 				Type:       schema.TableColumnChangeTypeUpdate,
 				ColumnName: c.Name,
@@ -379,6 +383,11 @@ func getTableChangesCaseInsensitive(t, old *schema.Table) []schema.TableColumnCh
 		}
 	}
 	return changes
+}
+
+func notNullChanged(current, previous schema.Column) bool {
+	addsNotNullToPrimaryKey := current.PrimaryKey && current.NotNull && !previous.NotNull
+	return current.NotNull != previous.NotNull && !addsNotNullToPrimaryKey
 }
 
 // findColumn is the case-insensitive version of schema.ColumnList.Get

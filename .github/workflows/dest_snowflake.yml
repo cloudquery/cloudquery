@@ -30,7 +30,7 @@ jobs:
   plugins-destination-snowflake:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.any_changed != 'false' }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     name: "plugins/destination/snowflake"
     runs-on: ubuntu-latest
     environment: snowflake-tests
@@ -89,7 +89,7 @@ jobs:
           fi
           make test
         env:
-          CQ_SNOWFLAKE_TEST: ${{ vars.CQ_SNOWFLAKE_TEST }}
+          CQ_SNOWFLAKE_TEST: ${{ github.event.pull_request.head.repo.fork != true && vars.CQ_SNOWFLAKE_TEST || '' }}
           SNOW_ACCOUNT: ${{ secrets.SNOW_ACCOUNT }}
           SNOW_DATABASE: ${{ secrets.SNOW_DATABASE }}
           SNOW_SCHEMA: ${{ secrets.SNOW_SCHEMA }}

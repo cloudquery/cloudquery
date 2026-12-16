@@ -162,7 +162,29 @@ func TestAssessTablesPrimaryKeyConstraintChanges(t *testing.T) {
 
 		finding := assessTable(t, plugin.TablePair{Old: oldTable, New: newTable})
 		require.Equal(t, plugin.AssessCategoryAutomaticallyMigratable, finding.Category)
-		require.Equal(t, "updates the primary key, drops the not null constraint", finding.Columns[0].SafeModeBehavior)
+		require.Equal(t, behaviorReplacePK+", drops the not null constraint", finding.Columns[0].SafeModeBehavior)
+	})
+
+	t.Run("whole primary key dropped", func(t *testing.T) {
+		newTable := oldTable.Copy(nil)
+		newTable.Columns[0].PrimaryKey = false
+		newTable.Columns[1].PrimaryKey = false
+
+		finding := assessTable(t, plugin.TablePair{Old: oldTable, New: newTable})
+		require.Equal(t, plugin.AssessCategoryAutomaticallyMigratable, finding.Category)
+		require.Equal(t, "drops the primary key", finding.Columns[0].SafeModeBehavior)
+		require.Equal(t, "drops the primary key", finding.Columns[1].SafeModeBehavior)
+	})
+
+	t.Run("primary key added to table without one", func(t *testing.T) {
+		tableWithoutPK := oldTable.Copy(nil)
+		tableWithoutPK.Columns[0].PrimaryKey = false
+		tableWithoutPK.Columns[1].PrimaryKey = false
+
+		finding := assessTable(t, plugin.TablePair{Old: tableWithoutPK, New: oldTable})
+		require.Equal(t, plugin.AssessCategoryAutomaticallyMigratable, finding.Category)
+		require.Equal(t, "adds the primary key", finding.Columns[0].SafeModeBehavior)
+		require.Equal(t, "adds the primary key", finding.Columns[1].SafeModeBehavior)
 	})
 
 	t.Run("primary key column removed", func(t *testing.T) {
@@ -171,8 +193,58 @@ func TestAssessTablesPrimaryKeyConstraintChanges(t *testing.T) {
 
 		finding := assessTable(t, plugin.TablePair{Old: oldTable, New: newTable})
 		require.Equal(t, plugin.AssessCategoryAutomaticallyMigratable, finding.Category)
-		require.Equal(t, "keeps the column, new rows leave it empty, drops the primary key", finding.Columns[0].SafeModeBehavior)
+		require.Equal(t, "keeps the column, new rows leave it empty, "+behaviorReplacePK, finding.Columns[0].SafeModeBehavior)
 	})
+
+	t.Run("not null primary key column removed", func(t *testing.T) {
+		newTable := oldTable.Copy(nil)
+		newTable.Columns = newTable.Columns[1:]
+
+		finding := assessTable(t, plugin.TablePair{Old: oldTable, New: newTable})
+		require.Equal(t, plugin.AssessCategoryAutomaticallyMigratable, finding.Category)
+		require.Equal(t, "id", finding.Columns[0].ColumnName)
+		require.Equal(t, "keeps the column, new rows leave it empty, "+behaviorReplacePK, finding.Columns[0].SafeModeBehavior)
+	})
+}
+
+func TestAssessTablesExistingColumnJoinsPrimaryKey(t *testing.T) {
+	oldTable := &schema.Table{Name: "azure_resourcehealth_events", Columns: schema.ColumnList{
+		{Name: "subscription_id", Type: arrow.BinaryTypes.String},
+		{Name: "id", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+	}}
+	newTable := oldTable.Copy(nil)
+	newTable.Columns[0].PrimaryKey = true
+
+	require.Equal(t, plugin.TableFinding{
+		TableName:          "azure_resourcehealth_events",
+		Category:           plugin.AssessCategoryAutomaticallyMigratable,
+		SafeModeBehavior:   behaviorMigrateTable,
+		ForcedModeBehavior: behaviorMigrateTable,
+		Columns: []plugin.ColumnFinding{{
+			ColumnName:         "subscription_id",
+			Category:           plugin.AssessCategoryAutomaticallyMigratable,
+			OldType:            "text",
+			NewType:            "text",
+			SafeModeBehavior:   behaviorReplacePK,
+			ForcedModeBehavior: behaviorReplacePK,
+		}},
+	}, assessTable(t, plugin.TablePair{Old: oldTable, New: newTable}))
+}
+
+func TestAssessTablesNotNullAddedToPrimaryKeyColumn(t *testing.T) {
+	oldTable := &schema.Table{Name: "test_table", Columns: schema.ColumnList{
+		{Name: "subscription_id", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+		{Name: "id", Type: arrow.BinaryTypes.String, PrimaryKey: true, NotNull: true},
+	}}
+	newTable := oldTable.Copy(nil)
+	newTable.Columns[0].NotNull = true
+
+	require.Equal(t, plugin.TableFinding{
+		TableName:          "test_table",
+		Category:           plugin.AssessCategoryNoChange,
+		SafeModeBehavior:   behaviorNoChange,
+		ForcedModeBehavior: behaviorNoChange,
+	}, assessTable(t, plugin.TablePair{Old: oldTable, New: newTable}))
 }
 
 func TestAssessTablesMixedChangesRecreateTable(t *testing.T) {
@@ -281,4 +353,50 @@ func TestAssessTablesWholeTable(t *testing.T) {
 			require.Equal(t, tc.expected, assessTable(t, tc.pair))
 		})
 	}
+}
+
+func TestAssessTablesPrimaryKeyColumnSwap(t *testing.T) {
+	oldTable := &schema.Table{Name: "okta_policy_rules", Columns: schema.ColumnList{
+		{Name: "id", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+		{Name: "region", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+	}}
+	newTable := oldTable.Copy(nil)
+	newTable.Columns = append(newTable.Columns[1:], schema.Column{Name: "policy_id", Type: arrow.BinaryTypes.String, PrimaryKey: true})
+
+	finding := assessTable(t, plugin.TablePair{Old: oldTable, New: newTable})
+	require.Equal(t, plugin.AssessCategoryManualMigrationRequired, finding.Category)
+	require.Equal(t, behaviorRejectChanges, finding.SafeModeBehavior)
+	require.Equal(t, behaviorRecreateTable, finding.ForcedModeBehavior)
+	categories := make(map[string]plugin.AssessCategory, len(finding.Columns))
+	for _, column := range finding.Columns {
+		categories[column.ColumnName] = column.Category
+	}
+	require.Equal(t, map[string]plugin.AssessCategory{
+		"id":        plugin.AssessCategoryManualMigrationRequired,
+		"policy_id": plugin.AssessCategoryAutomaticallyMigratable,
+	}, categories)
+}
+
+func TestAssessTablesPrimaryKeyChangeWithTypeChange(t *testing.T) {
+	oldTable := &schema.Table{Name: "azure_subscriptions", Columns: schema.ColumnList{
+		{Name: "id", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+		{Name: "subscription_id", Type: arrow.PrimitiveTypes.Int64},
+	}}
+	newTable := oldTable.Copy(nil)
+	newTable.Columns[1] = schema.Column{Name: "subscription_id", Type: arrow.BinaryTypes.String, PrimaryKey: true}
+
+	require.Equal(t, plugin.TableFinding{
+		TableName:          "azure_subscriptions",
+		Category:           plugin.AssessCategoryManualMigrationRequired,
+		SafeModeBehavior:   behaviorRejectChanges,
+		ForcedModeBehavior: behaviorRecreateTable,
+		Columns: []plugin.ColumnFinding{{
+			ColumnName:         "subscription_id",
+			Category:           plugin.AssessCategoryManualMigrationRequired,
+			OldType:            "number",
+			NewType:            "text",
+			SafeModeBehavior:   behaviorRejectChanges,
+			ForcedModeBehavior: behaviorRecreateTable,
+		}},
+	}, assessTable(t, plugin.TablePair{Old: oldTable, New: newTable}))
 }
