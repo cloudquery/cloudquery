@@ -367,4 +367,12 @@ func TestAssessTablesPrimaryKeyColumnSwap(t *testing.T) {
 	require.Equal(t, plugin.AssessCategoryManualMigrationRequired, finding.Category)
 	require.Equal(t, behaviorRejectChanges, finding.SafeModeBehavior)
 	require.Equal(t, behaviorRecreateTable, finding.ForcedModeBehavior)
+	categories := make(map[string]plugin.AssessCategory, len(finding.Columns))
+	for _, column := range finding.Columns {
+		categories[column.ColumnName] = column.Category
+	}
+	require.Equal(t, map[string]plugin.AssessCategory{
+		"id":        plugin.AssessCategoryManualMigrationRequired,
+		"policy_id": plugin.AssessCategoryAutomaticallyMigratable,
+	}, categories)
 }

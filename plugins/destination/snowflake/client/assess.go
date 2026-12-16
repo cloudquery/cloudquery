@@ -54,7 +54,7 @@ func (*Client) assessTable(pair plugin.TablePair) plugin.TableFinding {
 		finding = tableFinding(newTable.Name, plugin.AssessCategoryManualMigrationRequired, behaviorRejectChanges, behaviorRecreateTable)
 	}
 	for _, change := range changes {
-		finding.Columns = append(finding.Columns, columnFinding(change, oldTable, newTable, tableAutoMigratable))
+		finding.Columns = append(finding.Columns, columnFinding(change, changes, oldTable, newTable, tableAutoMigratable))
 	}
 	for _, columnName := range columnsStoredUnchanged(pair, changes) {
 		finding.Columns = append(finding.Columns, unchangedColumnFinding(columnName, oldTable, newTable, tableAutoMigratable))
@@ -103,13 +103,13 @@ func tableFinding(name string, category plugin.AssessCategory, safeModeBehavior,
 	}
 }
 
-func columnFinding(change schema.TableColumnChange, oldTable, newTable *schema.Table, tableAutoMigratable bool) plugin.ColumnFinding {
+func columnFinding(change schema.TableColumnChange, changes []schema.TableColumnChange, oldTable, newTable *schema.Table, tableAutoMigratable bool) plugin.ColumnFinding {
 	finding := plugin.ColumnFinding{
 		ColumnName: change.ColumnName,
 		OldType:    snowflakeColumnType(oldTable, change.ColumnName),
 		NewType:    snowflakeColumnType(newTable, change.ColumnName),
 	}
-	if tableAutoMigratable || canAutoMigrate([]schema.TableColumnChange{change}) {
+	if tableAutoMigratable || canAutoMigrateChange(change, changes) {
 		finding.Category = plugin.AssessCategoryAutomaticallyMigratable
 	} else {
 		finding.Category = plugin.AssessCategoryManualMigrationRequired

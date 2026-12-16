@@ -285,34 +285,32 @@ func (*Client) nonAutoMigratableTables(tables schema.Tables, existingTables sche
 
 func canAutoMigrate(changes []schema.TableColumnChange) bool {
 	for _, change := range changes {
-		//exhaustive:enforce
-		switch change.Type {
-		case schema.TableColumnChangeTypeAdd:
-			if change.Current.NotNull {
-				return false
-			}
-		case schema.TableColumnChangeTypeRemove:
-			if (change.Previous.PrimaryKey && addsPrimaryKeyColumn(changes)) || (change.Previous.NotNull && !change.Previous.PrimaryKey) {
-				return false
-			}
-		case schema.TableColumnChangeTypeMoveToCQOnly, schema.TableColumnChangeTypeRemoveUniqueConstraint:
-			continue
-		case schema.TableColumnChangeTypeUpdate:
-			if change.Previous.NotNull != change.Current.NotNull && !change.Current.NotNull {
-				// Support removing NOT NULL constraint
-				continue
-			}
-			if change.Previous.PrimaryKey != change.Current.PrimaryKey {
-				// Support adding or removing PRIMARY KEY constraints
-				continue
-			}
-
-			return false
-		default:
+		if !canAutoMigrateChange(change, changes) {
 			return false
 		}
 	}
 	return true
+}
+
+func canAutoMigrateChange(change schema.TableColumnChange, changes []schema.TableColumnChange) bool {
+	//exhaustive:enforce
+	switch change.Type {
+	case schema.TableColumnChangeTypeAdd:
+		return !change.Current.NotNull
+	case schema.TableColumnChangeTypeRemove:
+		if change.Previous.PrimaryKey {
+			return !addsPrimaryKeyColumn(changes)
+		}
+		return !change.Previous.NotNull
+	case schema.TableColumnChangeTypeMoveToCQOnly, schema.TableColumnChangeTypeRemoveUniqueConstraint:
+		return true
+	case schema.TableColumnChangeTypeUpdate:
+		dropsNotNull := change.Previous.NotNull != change.Current.NotNull && !change.Current.NotNull
+		changesPrimaryKey := change.Previous.PrimaryKey != change.Current.PrimaryKey
+		return dropsNotNull || changesPrimaryKey
+	default:
+		return false
+	}
 }
 
 func sanitizeColumn(name string) string {
