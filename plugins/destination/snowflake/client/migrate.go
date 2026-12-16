@@ -82,35 +82,16 @@ func (c *Client) autoMigrateTable(ctx context.Context, table, existingTable *sch
 		}
 	}
 
-	// Special PK handling: Drop PK first, add all PKs together after
-	{
-		var dropPKs, addPKs bool
-		for _, change := range changes {
-			switch {
-			case change.Type == schema.TableColumnChangeTypeUpdate && change.Previous.PrimaryKey && !change.Current.PrimaryKey:
-				dropPKs = true
-			case change.Type == schema.TableColumnChangeTypeRemove && change.Previous.PrimaryKey:
-				dropPKs = true
-			case change.Type == schema.TableColumnChangeTypeUpdate && !change.Previous.PrimaryKey && change.Current.PrimaryKey:
-				addPKs = true
-			case change.Type == schema.TableColumnChangeTypeAdd && change.Current.PrimaryKey:
-				addPKs = true
-			}
+	dropPK, addPK := primaryKeyPlan(existingTable, table, changes)
+	if dropPK {
+		if err := c.alterTableDropPK(ctx, table.Name); err != nil {
+			return err
 		}
-
-		replacesPKs := addPKs && len(existingTable.PrimaryKeys()) > 0
-		if (dropPKs || replacesPKs) && !addsPrimaryKeyColumn(changes) {
-			if err := c.alterTableDropPK(ctx, table.Name); err != nil {
-				return err
-			}
-		}
-		if addPKs || dropPKs {
-			if pkCols := table.PrimaryKeys(); len(pkCols) > 0 {
-				if err := c.alterTableAddPK(ctx, table.Name, pkCols); err != nil {
-					summary := schema.GetChangesSummary(map[string][]schema.TableColumnChange{table.Name: changes})
-					return fmt.Errorf("\nCan't migrate this table automatically, migrate manually or consider using 'migrate_mode: forced'. Changes for table:\n\n%s\nError encountered while auto migrating: %v", summary, err)
-				}
-			}
+	}
+	if addPK {
+		if err := c.alterTableAddPK(ctx, table.Name, table.PrimaryKeys()); err != nil {
+			summary := schema.GetChangesSummary(map[string][]schema.TableColumnChange{table.Name: changes})
+			return fmt.Errorf("\nCan't migrate this table automatically, migrate manually or consider using 'migrate_mode: forced'. Changes for table:\n\n%s\nError encountered while auto migrating: %v", summary, err)
 		}
 	}
 
@@ -281,6 +262,28 @@ func (*Client) nonAutoMigratableTables(tables schema.Tables, existingTables sche
 		}
 	}
 	return result
+}
+
+func primaryKeyPlan(existing, desired *schema.Table, changes []schema.TableColumnChange) (drop, add bool) {
+	var joinsKey, leavesKey bool
+	for _, change := range changes {
+		switch change.Type {
+		case schema.TableColumnChangeTypeAdd:
+			joinsKey = joinsKey || change.Current.PrimaryKey
+		case schema.TableColumnChangeTypeRemove:
+			leavesKey = leavesKey || change.Previous.PrimaryKey
+		case schema.TableColumnChangeTypeUpdate:
+			joinsKey = joinsKey || (!change.Previous.PrimaryKey && change.Current.PrimaryKey)
+			leavesKey = leavesKey || (change.Previous.PrimaryKey && !change.Current.PrimaryKey)
+		}
+	}
+	if !joinsKey && !leavesKey {
+		return false, false
+	}
+	replacesKey := joinsKey && len(existing.PrimaryKeys()) > 0
+	drop = (leavesKey || replacesKey) && !addsPrimaryKeyColumn(changes)
+	add = len(desired.PrimaryKeys()) > 0
+	return drop, add
 }
 
 func canAutoMigrate(changes []schema.TableColumnChange) bool {

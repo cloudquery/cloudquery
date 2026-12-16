@@ -17,6 +17,8 @@ const (
 	behaviorRecreateTable = "drops and recreates the table, deleting existing rows"
 	behaviorMigrateFails  = "fails, because it adds the primary key before the new column exists"
 	behaviorReplacePK     = "replaces the primary key, keeps existing rows"
+	behaviorDropPK        = "drops the primary key"
+	behaviorAddPK         = "adds the primary key"
 )
 
 var _ plugin.Assessor = (*Client)(nil)
@@ -115,7 +117,7 @@ func columnFinding(change schema.TableColumnChange, changes []schema.TableColumn
 		finding.Category = plugin.AssessCategoryManualMigrationRequired
 	}
 	if tableAutoMigratable {
-		finding.SafeModeBehavior = autoMigrationBehavior(change, oldTable, newTable)
+		finding.SafeModeBehavior = autoMigrationBehavior(change, changes, oldTable, newTable)
 		finding.ForcedModeBehavior = finding.SafeModeBehavior
 	} else {
 		finding.SafeModeBehavior = behaviorRejectChanges
@@ -165,7 +167,7 @@ func snowflakeColumnType(table *schema.Table, columnName string) string {
 	return SchemaTypeToSnowflake(column.Type)
 }
 
-func autoMigrationBehavior(change schema.TableColumnChange, oldTable, newTable *schema.Table) string {
+func autoMigrationBehavior(change schema.TableColumnChange, changes []schema.TableColumnChange, oldTable, newTable *schema.Table) string {
 	var actions []string
 	switch change.Type {
 	case schema.TableColumnChangeTypeAdd:
@@ -173,13 +175,13 @@ func autoMigrationBehavior(change schema.TableColumnChange, oldTable, newTable *
 	case schema.TableColumnChangeTypeRemove:
 		actions = append(actions, "keeps the column, new rows leave it empty")
 		if change.Previous.PrimaryKey {
-			actions = append(actions, primaryKeyBehavior(oldTable, newTable))
+			actions = append(actions, primaryKeyBehavior(oldTable, newTable, changes))
 		}
 	case schema.TableColumnChangeTypeRemoveUniqueConstraint:
 		actions = append(actions, "drops the unique constraint")
 	case schema.TableColumnChangeTypeUpdate:
 		if change.Previous.PrimaryKey != change.Current.PrimaryKey {
-			actions = append(actions, primaryKeyBehavior(oldTable, newTable))
+			actions = append(actions, primaryKeyBehavior(oldTable, newTable, changes))
 		}
 		if change.Previous.NotNull && !change.Current.NotNull {
 			actions = append(actions, "drops the not null constraint")
@@ -188,13 +190,16 @@ func autoMigrationBehavior(change schema.TableColumnChange, oldTable, newTable *
 	return strings.Join(actions, ", ")
 }
 
-func primaryKeyBehavior(oldTable, newTable *schema.Table) string {
+func primaryKeyBehavior(oldTable, newTable *schema.Table, changes []schema.TableColumnChange) string {
+	drop, add := primaryKeyPlan(oldTable, newTable, changes)
 	switch {
-	case len(newTable.PrimaryKeys()) == 0:
-		return "drops the primary key"
-	case len(oldTable.PrimaryKeys()) == 0:
-		return "adds the primary key"
-	default:
+	case drop && add:
 		return behaviorReplacePK
+	case drop:
+		return behaviorDropPK
+	case add:
+		return behaviorAddPK
+	default:
+		return ""
 	}
 }
