@@ -10,6 +10,7 @@ import (
 	"github.com/apache/arrow-go/v18/arrow/array"
 	"github.com/apache/arrow-go/v18/arrow/memory"
 	"github.com/cloudquery/plugin-sdk/v4/message"
+	"github.com/cloudquery/plugin-sdk/v4/plugin"
 	"github.com/cloudquery/plugin-sdk/v4/schema"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -354,4 +355,108 @@ func countNil(values []*string) int {
 		}
 	}
 	return count
+}
+
+func TestPrimaryKeyPlan(t *testing.T) {
+	column := func(name string, primaryKey bool) schema.Column {
+		return schema.Column{Name: name, Type: arrow.BinaryTypes.String, PrimaryKey: primaryKey}
+	}
+	cqID := func(primaryKey bool) schema.Column {
+		c := schema.CqIDColumn
+		c.PrimaryKey = primaryKey
+		return c
+	}
+
+	for _, tc := range []struct {
+		name                 string
+		existing             schema.ColumnList
+		desired              schema.ColumnList
+		wantDrop             bool
+		wantAdd              bool
+		wantBehavior         string
+		assessReportsFailure bool
+	}{
+		{
+			name:         "column joins the key",
+			existing:     schema.ColumnList{column("id", true), column("region", false)},
+			desired:      schema.ColumnList{column("id", true), column("region", true)},
+			wantDrop:     true,
+			wantAdd:      true,
+			wantBehavior: behaviorReplacePK,
+		},
+		{
+			name:         "column leaves the key",
+			existing:     schema.ColumnList{column("id", true), column("region", true)},
+			desired:      schema.ColumnList{column("id", true), column("region", false)},
+			wantDrop:     true,
+			wantAdd:      true,
+			wantBehavior: behaviorReplacePK,
+		},
+		{
+			name:         "key column removed",
+			existing:     schema.ColumnList{column("id", true), column("region", true)},
+			desired:      schema.ColumnList{column("region", true)},
+			wantDrop:     true,
+			wantAdd:      true,
+			wantBehavior: behaviorReplacePK,
+		},
+		{
+			name:         "key added to a table with no key",
+			existing:     schema.ColumnList{column("id", false)},
+			desired:      schema.ColumnList{column("id", true)},
+			wantAdd:      true,
+			wantBehavior: behaviorAddPK,
+		},
+		{
+			name:         "whole key dropped",
+			existing:     schema.ColumnList{column("id", true), column("region", true)},
+			desired:      schema.ColumnList{column("id", false), column("region", false)},
+			wantDrop:     true,
+			wantBehavior: behaviorDropPK,
+		},
+		{
+			name:                 "new key column",
+			existing:             schema.ColumnList{column("id", true)},
+			desired:              schema.ColumnList{column("id", true), column("policy_id", true)},
+			wantAdd:              true,
+			assessReportsFailure: true,
+		},
+		{
+			name:         "pk_mode switches to _cq_id",
+			existing:     schema.ColumnList{cqID(false), column("id", true), column("region", true)},
+			desired:      schema.ColumnList{cqID(true), column("id", false), column("region", false)},
+			wantDrop:     true,
+			wantAdd:      true,
+			wantBehavior: behaviorReplacePK,
+		},
+		{
+			name:         "pk_mode switches from _cq_id",
+			existing:     schema.ColumnList{cqID(true), column("id", false), column("region", false)},
+			desired:      schema.ColumnList{cqID(false), column("id", true), column("region", true)},
+			wantDrop:     true,
+			wantAdd:      true,
+			wantBehavior: behaviorReplacePK,
+		},
+		{
+			name:     "no key change",
+			existing: schema.ColumnList{column("id", true)},
+			desired:  schema.ColumnList{column("id", true), column("name", false)},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			existing := &schema.Table{Name: "t", Columns: tc.existing}
+			desired := &schema.Table{Name: "t", Columns: tc.desired}
+			changes := getTableChangesCaseInsensitive(desired, existing)
+
+			drop, add := primaryKeyPlan(existing, desired, changes)
+			require.Equal(t, tc.wantDrop, drop, "drop")
+			require.Equal(t, tc.wantAdd, add, "add")
+
+			if tc.assessReportsFailure {
+				require.Equal(t, behaviorMigrateFails, assessTable(t, plugin.TablePair{Old: existing, New: desired}).SafeModeBehavior)
+				return
+			}
+			require.Equal(t, tc.wantBehavior, primaryKeyBehavior(existing, desired, changes))
+		})
+	}
 }
