@@ -354,3 +354,17 @@ func TestAssessTablesWholeTable(t *testing.T) {
 		})
 	}
 }
+
+func TestAssessTablesPrimaryKeyColumnSwap(t *testing.T) {
+	oldTable := &schema.Table{Name: "okta_policy_rules", Columns: schema.ColumnList{
+		{Name: "id", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+		{Name: "region", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+	}}
+	newTable := oldTable.Copy(nil)
+	newTable.Columns = append(newTable.Columns[1:], schema.Column{Name: "policy_id", Type: arrow.BinaryTypes.String, PrimaryKey: true})
+
+	finding := assessTable(t, plugin.TablePair{Old: oldTable, New: newTable})
+	require.Equal(t, plugin.AssessCategoryManualMigrationRequired, finding.Category)
+	require.Equal(t, behaviorRejectChanges, finding.SafeModeBehavior)
+	require.Equal(t, behaviorRecreateTable, finding.ForcedModeBehavior)
+}

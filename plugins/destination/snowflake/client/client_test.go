@@ -60,6 +60,18 @@ func snowflakeTestDSN(t *testing.T) string {
 	return dsn
 }
 
+func newLiveTestClient(t *testing.T, dsn string) *Client {
+	t.Helper()
+	ctx := context.Background()
+	specBytes, err := json.Marshal(&Spec{ConnectionString: dsn})
+	require.NoError(t, err)
+	pc, err := New(ctx, zerolog.New(zerolog.NewTestWriter(t)).Level(zerolog.WarnLevel), specBytes, plugin.NewClientOptions{})
+	require.NoError(t, err)
+	c := pc.(*Client)
+	t.Cleanup(func() { require.NoError(t, c.Close(ctx)) })
+	return c
+}
+
 func requireSnowflakeEnv(t *testing.T, name string) string {
 	t.Helper()
 	v := os.Getenv(name)
@@ -222,12 +234,7 @@ func TestMigrateMultipleTablesAddColumn(t *testing.T) {
 	dsn := snowflakeTestDSN(t)
 	ctx := context.Background()
 
-	specBytes, err := json.Marshal(&Spec{ConnectionString: dsn})
-	require.NoError(t, err)
-	pc, err := New(ctx, zerolog.New(zerolog.NewTestWriter(t)).Level(zerolog.WarnLevel), specBytes, plugin.NewClientOptions{})
-	require.NoError(t, err)
-	c := pc.(*Client)
-	t.Cleanup(func() { require.NoError(t, c.Close(ctx)) })
+	c := newLiveTestClient(t, dsn)
 
 	suffix := strings.ReplaceAll(uuid.NewString(), "-", "")
 	tableNames := []string{
@@ -277,12 +284,7 @@ func TestMergeDuplicatePKInBatch(t *testing.T) {
 	dsn := snowflakeTestDSN(t)
 	ctx := context.Background()
 
-	specBytes, err := json.Marshal(&Spec{ConnectionString: dsn})
-	require.NoError(t, err)
-	pc, err := New(ctx, zerolog.New(zerolog.NewTestWriter(t)).Level(zerolog.WarnLevel), specBytes, plugin.NewClientOptions{})
-	require.NoError(t, err)
-	c := pc.(*Client)
-	t.Cleanup(func() { require.NoError(t, c.Close(ctx)) })
+	c := newLiveTestClient(t, dsn)
 
 	table := &schema.Table{
 		Name: "cq_test_merge_duplicate_pk_" + strings.ReplaceAll(uuid.NewString(), "-", ""),

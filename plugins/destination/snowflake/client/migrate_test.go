@@ -3,7 +3,6 @@ package client
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"strings"
 	"testing"
 
@@ -11,10 +10,8 @@ import (
 	"github.com/apache/arrow-go/v18/arrow/array"
 	"github.com/apache/arrow-go/v18/arrow/memory"
 	"github.com/cloudquery/plugin-sdk/v4/message"
-	"github.com/cloudquery/plugin-sdk/v4/plugin"
 	"github.com/cloudquery/plugin-sdk/v4/schema"
 	"github.com/google/uuid"
-	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/require"
 )
 
@@ -173,18 +170,6 @@ func TestMigrateKeepsPrimaryKeyWhenNewKeyColumnFails(t *testing.T) {
 	require.Equal(t, "ID,REGION", primaryKeyColumns(ctx, t, c, oldTable.Name))
 }
 
-func newLiveTestClient(t *testing.T, dsn string) *Client {
-	t.Helper()
-	ctx := context.Background()
-	specBytes, err := json.Marshal(&Spec{ConnectionString: dsn})
-	require.NoError(t, err)
-	pc, err := New(ctx, zerolog.New(zerolog.NewTestWriter(t)).Level(zerolog.WarnLevel), specBytes, plugin.NewClientOptions{})
-	require.NoError(t, err)
-	c := pc.(*Client)
-	t.Cleanup(func() { require.NoError(t, c.Close(ctx)) })
-	return c
-}
-
 func insertStringRows(ctx context.Context, c *Client, table *schema.Table, rows [][]*string) error {
 	bldr := array.NewRecordBuilder(memory.DefaultAllocator, table.ToArrowSchema())
 	defer bldr.Release()
@@ -203,27 +188,67 @@ func insertStringRows(ctx context.Context, c *Client, table *schema.Table, rows 
 	return c.WriteTableBatch(ctx, table.Name, message.WriteInserts{{Record: record}})
 }
 
-func TestMigrateDropsNotNullWhenPrimaryKeyStepFails(t *testing.T) {
+func TestMigrateSwapNotNullPrimaryKeyColumn(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
-	c := newLiveTestClient(t, snowflakeTestDSN(t))
+	dsn := snowflakeTestDSN(t)
 
-	oldTable := &schema.Table{
-		Name: "cq_test_migrate_pk_remove_fails_" + strings.ReplaceAll(uuid.NewString(), "-", ""),
-		Columns: []schema.Column{
-			{Name: "id", Type: arrow.BinaryTypes.String, PrimaryKey: true},
-			{Name: "region", Type: arrow.BinaryTypes.String, PrimaryKey: true},
-		},
+	for _, tc := range []struct {
+		name               string
+		force              bool
+		wantPrimaryKey     string
+		wantMigrationError bool
+	}{
+		{name: "safe", force: false, wantPrimaryKey: "ID,REGION", wantMigrationError: true},
+		{name: "forced", force: true, wantPrimaryKey: "POLICY_ID,REGION"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			c := newLiveTestClient(t, dsn)
+
+			oldTable := &schema.Table{
+				Name: "cq_test_migrate_pk_swap_" + strings.ReplaceAll(uuid.NewString(), "-", ""),
+				Columns: []schema.Column{
+					{Name: "id", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+					{Name: "region", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+				},
+			}
+			t.Cleanup(func() { require.NoError(t, c.dropTable(context.Background(), oldTable.Name)) })
+			require.NoError(t, c.MigrateTables(ctx, message.WriteMigrateTables{{Table: oldTable}}))
+			require.True(t, columnNotNull(ctx, t, c, oldTable.Name, "ID"))
+
+			newTable := oldTable.Copy(nil)
+			newTable.Columns = append(newTable.Columns[1:], schema.Column{Name: "policy_id", Type: arrow.BinaryTypes.String, PrimaryKey: true})
+			err := c.MigrateTables(ctx, message.WriteMigrateTables{{Table: newTable, MigrateForce: tc.force}})
+			if tc.wantMigrationError {
+				require.Error(t, err)
+				require.True(t, columnNotNull(ctx, t, c, oldTable.Name, "ID"))
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, tc.wantPrimaryKey, primaryKeyColumns(ctx, t, c, oldTable.Name))
+		})
 	}
-	t.Cleanup(func() { require.NoError(t, c.dropTable(context.Background(), oldTable.Name)) })
-	require.NoError(t, c.MigrateTables(ctx, message.WriteMigrateTables{{Table: oldTable}}))
-	require.True(t, columnNotNull(ctx, t, c, oldTable.Name, "ID"))
+}
 
-	newTable := oldTable.Copy(nil)
-	newTable.Columns = append(newTable.Columns[1:], schema.Column{Name: "policy_id", Type: arrow.BinaryTypes.String, PrimaryKey: true})
-	require.Error(t, c.MigrateTables(ctx, message.WriteMigrateTables{{Table: newTable}}))
+func TestCanAutoMigratePrimaryKeyColumnRemoval(t *testing.T) {
+	removedNotNullKey := schema.TableColumnChange{
+		Type:       schema.TableColumnChangeTypeRemove,
+		ColumnName: "id",
+		Previous:   schema.Column{Name: "id", Type: arrow.BinaryTypes.String, PrimaryKey: true, NotNull: true},
+	}
+	removedNullableKey := removedNotNullKey
+	removedNullableKey.Previous.NotNull = false
+	addedKey := schema.TableColumnChange{
+		Type:       schema.TableColumnChangeTypeAdd,
+		ColumnName: "policy_id",
+		Current:    schema.Column{Name: "policy_id", Type: arrow.BinaryTypes.String, PrimaryKey: true},
+	}
 
-	require.False(t, columnNotNull(ctx, t, c, oldTable.Name, "ID"))
+	require.True(t, canAutoMigrate([]schema.TableColumnChange{removedNotNullKey}))
+	require.True(t, canAutoMigrate([]schema.TableColumnChange{removedNullableKey}))
+	require.False(t, canAutoMigrate([]schema.TableColumnChange{removedNullableKey, addedKey}))
+	require.False(t, canAutoMigrate([]schema.TableColumnChange{removedNotNullKey, addedKey}))
 }
 
 func columnNotNull(ctx context.Context, t *testing.T, c *Client, tableName, column string) bool {

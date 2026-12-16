@@ -292,7 +292,7 @@ func canAutoMigrate(changes []schema.TableColumnChange) bool {
 				return false
 			}
 		case schema.TableColumnChangeTypeRemove:
-			if change.Previous.NotNull && !change.Previous.PrimaryKey {
+			if (change.Previous.PrimaryKey && addsPrimaryKeyColumn(changes)) || (change.Previous.NotNull && !change.Previous.PrimaryKey) {
 				return false
 			}
 		case schema.TableColumnChangeTypeMoveToCQOnly, schema.TableColumnChangeTypeRemoveUniqueConstraint:
