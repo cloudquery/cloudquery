@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.5.2](https://github.com/cloudquery/cloudquery/compare/plugins-destination-snowflake-v5.5.1...plugins-destination-snowflake-v5.5.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **deps:** Update go module directive to v1.27.4 ([#23892](https://github.com/cloudquery/cloudquery/issues/23892)) ([cdd644f](https://github.com/cloudquery/cloudquery/commit/cdd644f132b06112819ac568913607bc1c779011))
+
 ## [5.5.1](https://github.com/cloudquery/cloudquery/compare/plugins-destination-snowflake-v5.5.0...plugins-destination-snowflake-v5.5.1) (2026-12-16)
 
 
