@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.0.1](https://github.com/cloudquery/cloudquery/compare/plugins-transformer-basic-v3.0.0...plugins-transformer-basic-v3.0.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **deps:** Update go module directive to v1.27.4 ([#23892](https://github.com/cloudquery/cloudquery/issues/23892)) ([cdd644f](https://github.com/cloudquery/cloudquery/commit/cdd644f132b06112819ac568913607bc1c779011))
+* **deps:** Update module github.com/cloudquery/plugin-sdk/v4 to v4.100.3 ([#23913](https://github.com/cloudquery/cloudquery/issues/23913)) ([28af077](https://github.com/cloudquery/cloudquery/commit/28af077c03e47a776562c90876390deac2f5b56e))
+
 ## [3.0.0](https://github.com/cloudquery/cloudquery/compare/plugins-transformer-basic-v2.7.1...plugins-transformer-basic-v3.0.0) (2026-12-02)
 
 
