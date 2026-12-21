@@ -2,7 +2,7 @@ module github.com/cloudquery/cloudquery/v6
 
 go 1.27.4
 
-require github.com/cloudquery/cloudquery/cli/v6 v6.52.0
+require github.com/cloudquery/cloudquery/cli/v6 v6.52.1
 
 require (
 	github.com/Masterminds/semver v1.5.0 // indirect
@@ -143,7 +143,7 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20260928230214-8a89bd6388cc // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260928230214-8a89bd6388cc // indirect
-	google.golang.org/grpc v1.85.0 // indirect
+	google.golang.org/grpc v1.86.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/yaml.v2 v2.4.0 // indirect
 )
