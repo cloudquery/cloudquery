@@ -7,8 +7,8 @@
 | github.com/cloudquery/cloudquery/plugins/destination/mongodb/v2/client/assess.go:78: | columnFinding | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/mongodb/v2/client/assess.go:93: | isPrimaryKey | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/mongodb/v2/client/client.go:30: | oidcCredential | 100.0% |
-| github.com/cloudquery/cloudquery/plugins/destination/mongodb/v2/client/client.go:43: | New | 56.0% |
-| github.com/cloudquery/cloudquery/plugins/destination/mongodb/v2/client/client.go:94: | Close | 33.3% |
+| github.com/cloudquery/cloudquery/plugins/destination/mongodb/v2/client/client.go:43: | New | 61.5% |
+| github.com/cloudquery/cloudquery/plugins/destination/mongodb/v2/client/client.go:95: | Close | 33.3% |
 | github.com/cloudquery/cloudquery/plugins/destination/mongodb/v2/client/delete_stale.go:11: | DeleteStale | 0.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/mongodb/v2/client/json_numbers.go:13: | unmarshalNestedJSON | 83.3% |
 | github.com/cloudquery/cloudquery/plugins/destination/mongodb/v2/client/json_numbers.go:25: | convertJSONNumbers | 50.0% |
@@ -55,4 +55,4 @@
 | github.com/cloudquery/cloudquery/plugins/destination/mongodb/v2/client/write.go:205: | WriteTableBatch | 0.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/mongodb/v2/client/write.go:224: | Write | 0.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/mongodb/v2/main.go:18: | main | 0.0% |
-| total: | (statements) | 39.0% |
+| total: | (statements) | 39.2% |

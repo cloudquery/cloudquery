@@ -7,8 +7,9 @@
 | github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/assess.go:101: | tableFinding | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/client.go:32: | Close | 83.3% |
 | github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/client.go:43: | DeleteStale | 0.0% |
-| github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/client.go:47: | verifyVersion | 68.8% |
-| github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/client.go:80: | New | 75.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/client.go:47: | verifyVersion | 75.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/client.go:56: | verifySupportedVersion | 76.9% |
+| github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/client.go:84: | New | 75.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/hash.go:14: | hashUUID | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/index.go:20: | init | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/index.go:27: | canMigrate | 100.0% |
@@ -33,13 +34,15 @@
 | github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/numbers.go:102: | toUint32 | 83.3% |
 | github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/read.go:16: | Read | 83.3% |
 | github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/read.go:58: | docToRecord | 80.0% |
-| github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/spec.go:50: | validate | 50.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/spec.go:50: | validate | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/spec.go:61: | setDefaults | 100.0% |
-| github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/spec.go:81: | getClient | 22.2% |
+| github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/spec.go:81: | getClient | 66.7% |
 | github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/spec.go:109: | JSONSchemaExtend | 0.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/spec/gen/main.go:13: | main | 0.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/spec/gen/main.go:20: | currDir | 0.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/task.go:11: | waitTask | 66.7% |
+| github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/test_connection.go:24: | TestConnection | 100.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/test_connection.go:53: | processError | 88.9% |
 | github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/transform.go:12: | timestampValues | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/transform.go:23: | getValues | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/transform.go:37: | transpose | 100.0% |
@@ -49,4 +52,4 @@
 | github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/write.go:66: | toMap | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/client/write.go:77: | transform | 88.9% |
 | github.com/cloudquery/cloudquery/plugins/destination/meilisearch/v2/main.go:17: | main | 0.0% |
-| total: | (statements) | 77.5% |
+| total: | (statements) | 80.0% |

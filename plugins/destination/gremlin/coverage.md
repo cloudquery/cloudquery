@@ -4,10 +4,16 @@
 | github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/assess.go:16: | AssessTables | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/assess.go:24: | assessTable | 90.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/assess.go:46: | tableFinding | 100.0% |
-| github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/client.go:36: | New | 74.1% |
-| github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/client.go:84: | Close | 33.3% |
-| github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/client.go:95: | getAuthInfo | 6.7% |
-| github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/client.go:149: | newSession | 88.9% |
+| github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/client.go:36: | New | 82.1% |
+| github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/client.go:85: | Close | 33.3% |
+| github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/client.go:96: | getAuthInfo | 6.7% |
+| github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/client.go:150: | newSession | 88.9% |
+| github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/connection.go:34: | NewConnectionTester | 83.3% |
+| github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/connection.go:54: | verifyConnectivity | 22.2% |
+| github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/connection.go:73: | testConnError | 100.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/connection.go:103: | isUnauthorized | 100.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/connection.go:121: | isUnreachable | 100.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/connection.go:133: | containsAny | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/delete_stale.go:12: | DeleteStale | 77.8% |
 | github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/logger.go:16: | Log | 0.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/logger.go:25: | Logf | 100.0% |
@@ -15,7 +21,7 @@
 | github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/migrate.go:10: | MigrateTables | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/read.go:12: | Read | 84.2% |
 | github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/spec.go:66: | SetDefaults | 88.9% |
-| github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/spec.go:101: | Validate | 60.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/spec.go:101: | Validate | 70.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/spec.go:119: | JSONSchemaExtend | 0.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/spec.go:221: | JSONSchemaExtend | 0.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/spec/gen/main.go:13: | main | 0.0% |
@@ -28,4 +34,4 @@
 | github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/write.go:14: | WriteTableBatch | 84.4% |
 | github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/client/write.go:93: | Write | 60.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/gremlin/v2/main.go:17: | main | 0.0% |
-| total: | (statements) | 59.6% |
+| total: | (statements) | 62.4% |
