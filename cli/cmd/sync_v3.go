@@ -755,7 +755,7 @@ func syncConnectionV3(ctx context.Context, syncOptions syncV3Options) (syncErr e
 			SourcePath:          sourceSpec.Path,
 			SourceTables:        tableNameChanger.UpdateTableNamesSlice(destinationSpecs[i].Name, sourceTableNames),
 			CLIVersion:          Version,
-			DestinationErrors:   m.Errors + failedTablesPerDestination[i],
+			DestinationErrors:   max(m.Errors, failedTablesPerDestination[i]),
 			DestinationWarnings: m.Warnings,
 			DestinationName:     destinationSpecs[i].Name,
 			DestinationVersion:  destinationSpecs[i].Version,
