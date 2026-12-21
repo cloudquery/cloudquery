@@ -5,6 +5,13 @@ All notable changes to CloudQuery will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.52.1](https://github.com/cloudquery/cloudquery/compare/cli-v6.52.0...cli-v6.52.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **deps:** Update module google.golang.org/grpc to v1.86.0 ([#23936](https://github.com/cloudquery/cloudquery/issues/23936)) ([befc89c](https://github.com/cloudquery/cloudquery/commit/befc89c36ec1c8d521462fcda2ebee87c801fc3b))
+
 ## [6.52.0](https://github.com/cloudquery/cloudquery/compare/cli-v6.51.1...cli-v6.52.0) (2026-12-16)
 
 
