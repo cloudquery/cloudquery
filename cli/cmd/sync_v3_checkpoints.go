@@ -177,6 +177,14 @@ func (s *flushingWriteClient) failure() *flushFailedError {
 	return s.failed.clone()
 }
 
+func (s *flushingWriteClient) failedTableCount() uint64 {
+	failed := s.failure()
+	if failed == nil {
+		return 0
+	}
+	return max(uint64(len(failed.tables)), 1)
+}
+
 func (s *flushingWriteClient) flushReportingFailedTables(tablesWithRecords map[string]bool) error {
 	err := s.Flush()
 	var failed *flushFailedError

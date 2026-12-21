@@ -1146,6 +1146,37 @@ func TestSyncWithoutStateBackendSkipsDeleteStaleOnlyForFailedTables(t *testing.T
 	require.NotContains(t, events, "dest: delete stale items")
 }
 
+func TestSyncWithoutStateBackendReportsFailedTablesAsErrors(t *testing.T) {
+	var logs bytes.Buffer
+	logger := zlog.Logger
+	zlog.Logger = zerolog.New(&logs)
+	t.Cleanup(func() { zlog.Logger = logger })
+
+	destination := &fakeWritePlugin{name: "dest", log: &eventLog{}, supportsFlush: true, flushFailure: "table items: unique constraint violated", failedTables: []string{"items"}}
+	opts := fakeSyncOptions(t, &fakeCheckpointSource{}, []*fakeWritePlugin{destination}, specs.WriteModeOverwriteDeleteStale, itemsInsert(t, 1, 2))
+	opts.source.spec.BackendOptions = nil
+	opts.summaryLocation = path.Join(t.TempDir(), "summary.json")
+	require.NoError(t, syncConnectionV3(context.Background(), opts))
+
+	summaryBytes, err := os.ReadFile(opts.summaryLocation)
+	require.NoError(t, err)
+	var summary syncSummary
+	require.NoError(t, json.Unmarshal(summaryBytes, &summary))
+	require.EqualValues(t, 1, summary.DestinationErrors)
+
+	var result map[string]any
+	for line := range strings.Lines(logs.String()) {
+		var entry map[string]any
+		require.NoError(t, json.Unmarshal([]byte(line), &entry))
+		if _, ok := entry["result"]; ok {
+			result = entry
+		}
+	}
+	require.NotNil(t, result, "the sync logs its result")
+	require.Equal(t, "Sync completed with errors, see logs for details", result["result"])
+	require.EqualValues(t, 1, result["errors"])
+}
+
 func TestSyncWithoutStateBackendFailsWhenADestinationEndsItsStreamAfterAFailure(t *testing.T) {
 	log := &eventLog{}
 	destination := &fakeWritePlugin{name: "dest", log: log, supportsFlush: true, flushFailure: "table items: disk full", failedTables: []string{"items"}, endAfterFailure: true}
