@@ -5,9 +5,9 @@
 | github.com/cloudquery/cloudquery/plugins/destination/neo4j/v5/client/assess.go:58: | indexMigration | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/neo4j/v5/client/assess.go:79: | tableFinding | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/neo4j/v5/client/assess.go:88: | columnFinding | 100.0% |
-| github.com/cloudquery/cloudquery/plugins/destination/neo4j/v5/client/client.go:25: | New | 66.7% |
-| github.com/cloudquery/cloudquery/plugins/destination/neo4j/v5/client/client.go:63: | Close | 50.0% |
-| github.com/cloudquery/cloudquery/plugins/destination/neo4j/v5/client/client.go:74: | Session | 100.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/neo4j/v5/client/client.go:25: | New | 72.7% |
+| github.com/cloudquery/cloudquery/plugins/destination/neo4j/v5/client/client.go:64: | Close | 50.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/neo4j/v5/client/client.go:75: | Session | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/neo4j/v5/client/connection.go:26: | NewConnectionTester | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/neo4j/v5/client/deletestale.go:14: | DeleteStale | 91.7% |
 | github.com/cloudquery/cloudquery/plugins/destination/neo4j/v5/client/deletestale.go:33: | deleteStaleStatement | 100.0% |
@@ -37,4 +37,4 @@
 | github.com/cloudquery/cloudquery/plugins/destination/neo4j/v5/client/write.go:47: | writeStatement | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/neo4j/v5/client/write.go:66: | Write | 60.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/neo4j/v5/main.go:17: | main | 0.0% |
-| total: | (statements) | 83.5% |
+| total: | (statements) | 83.9% |

@@ -1,7 +1,7 @@
 | File | Function | Coverage |
 | --- | --- | --- |
 | github.com/cloudquery/cloudquery/plugins/destination/s3/v7/client/assess.go:26: | assessTable | 100.0% |
-| github.com/cloudquery/cloudquery/plugins/destination/s3/v7/client/client.go:52: | New | 59.7% |
+| github.com/cloudquery/cloudquery/plugins/destination/s3/v7/client/client.go:52: | New | 61.1% |
 | github.com/cloudquery/cloudquery/plugins/destination/s3/v7/client/client.go:198: | isEmptySpec | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/s3/v7/client/client.go:205: | SupportsFlush | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/s3/v7/client/client.go:209: | Close | 100.0% |
@@ -30,4 +30,4 @@
 | github.com/cloudquery/cloudquery/plugins/destination/s3/v7/client/write.go:150: | sanitizeJSONRawMessage | 80.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/s3/v7/client/write.go:160: | sanitizeJSONKeysForObject | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/s3/v7/main.go:18: | main | 0.0% |
-| total: | (statements) | 56.3% |
+| total: | (statements) | 56.6% |

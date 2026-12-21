@@ -37,6 +37,20 @@
 | github.com/cloudquery/cloudquery/plugins/destination/sqlite/v2/client/spec.go:24: | SetDefaults | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/sqlite/v2/client/spec/gen/main.go:13: | main | 0.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/sqlite/v2/client/spec/gen/main.go:20: | currDir | 0.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/sqlite/v2/client/test_connection.go:31: | TestConnection | 100.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/sqlite/v2/client/test_connection.go:60: | testOpen | 85.7% |
+| github.com/cloudquery/cloudquery/plugins/destination/sqlite/v2/client/test_connection.go:73: | testWrite | 88.9% |
+| github.com/cloudquery/cloudquery/plugins/destination/sqlite/v2/client/test_connection.go:87: | checkDirectory | 57.1% |
+| github.com/cloudquery/cloudquery/plugins/destination/sqlite/v2/client/test_connection.go:102: | resolveSymlink | 80.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/sqlite/v2/client/test_connection.go:119: | databaseFiles | 100.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/sqlite/v2/client/test_connection.go:126: | missingFiles | 100.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/sqlite/v2/client/test_connection.go:136: | removeFiles | 100.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/sqlite/v2/client/test_connection.go:144: | fileExists | 100.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/sqlite/v2/client/test_connection.go:149: | classify | 88.9% |
+| github.com/cloudquery/cloudquery/plugins/destination/sqlite/v2/client/test_connection.go:167: | unparsedDatabasePath | 90.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/sqlite/v2/client/test_connection.go:183: | createsDatabase | 100.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/sqlite/v2/client/test_connection.go:192: | connectionMode | 100.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/sqlite/v2/client/test_connection.go:203: | databasePath | 95.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/sqlite/v2/client/transformer.go:8: | getValue | 94.7% |
 | github.com/cloudquery/cloudquery/plugins/destination/sqlite/v2/client/transformer.go:49: | transformRecord | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/sqlite/v2/client/types.go:7: | arrowTypeToSqliteStr | 85.7% |
@@ -53,4 +67,4 @@
 | github.com/cloudquery/cloudquery/plugins/destination/sqlite/v2/typeconv/special.go:18: | float16Value | 0.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/sqlite/v2/typeconv/special.go:28: | byteArrValue | 0.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/sqlite/v2/typeconv/values.go:8: | FromArray | 11.1% |
-| total: | (statements) | 84.1% |
+| total: | (statements) | 85.2% |
