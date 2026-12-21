@@ -1,9 +1,14 @@
 | File | Function | Coverage |
 | --- | --- | --- |
 | github.com/cloudquery/cloudquery/plugins/destination/file/v5/client/assess.go:26: | assessTable | 100.0% |
-| github.com/cloudquery/cloudquery/plugins/destination/file/v5/client/client.go:29: | New | 77.8% |
-| github.com/cloudquery/cloudquery/plugins/destination/file/v5/client/client.go:68: | isEmptySpec | 100.0% |
-| github.com/cloudquery/cloudquery/plugins/destination/file/v5/client/client.go:73: | Close | 100.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/file/v5/client/client.go:29: | New | 89.5% |
+| github.com/cloudquery/cloudquery/plugins/destination/file/v5/client/client.go:69: | isEmptySpec | 100.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/file/v5/client/client.go:74: | Close | 100.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/file/v5/client/connection_tester.go:19: | ConnectionTester | 94.7% |
+| github.com/cloudquery/cloudquery/plugins/destination/file/v5/client/connection_tester.go:52: | deepestExistingAncestor | 80.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/file/v5/client/connection_tester.go:72: | removeCreatedDirs | 75.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/file/v5/client/connection_tester.go:87: | checkWritable | 77.8% |
+| github.com/cloudquery/cloudquery/plugins/destination/file/v5/client/connection_tester.go:101: | pathError | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/file/v5/client/read.go:14: | Read | 78.6% |
 | github.com/cloudquery/cloudquery/plugins/destination/file/v5/client/spec/gen/main.go:14: | main | 0.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/file/v5/client/spec/gen/main.go:24: | currDir | 0.0% |
@@ -20,4 +25,4 @@
 | github.com/cloudquery/cloudquery/plugins/destination/file/v5/client/write.go:18: | WriteTable | 77.3% |
 | github.com/cloudquery/cloudquery/plugins/destination/file/v5/client/write.go:59: | Write | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/file/v5/main.go:18: | main | 0.0% |
-| total: | (statements) | 60.3% |
+| total: | (statements) | 66.7% |

@@ -1,9 +1,10 @@
 | File | Function | Coverage |
 | --- | --- | --- |
 | github.com/cloudquery/cloudquery/plugins/destination/gcs/v5/client/assess.go:26: | assessTable | 100.0% |
-| github.com/cloudquery/cloudquery/plugins/destination/gcs/v5/client/client.go:37: | New | 53.3% |
-| github.com/cloudquery/cloudquery/plugins/destination/gcs/v5/client/client.go:95: | isEmptySpec | 100.0% |
-| github.com/cloudquery/cloudquery/plugins/destination/gcs/v5/client/client.go:100: | Close | 66.7% |
+| github.com/cloudquery/cloudquery/plugins/destination/gcs/v5/client/client.go:43: | New | 93.3% |
+| github.com/cloudquery/cloudquery/plugins/destination/gcs/v5/client/client.go:99: | probeBucketAccess | 87.5% |
+| github.com/cloudquery/cloudquery/plugins/destination/gcs/v5/client/client.go:113: | isEmptySpec | 100.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/gcs/v5/client/client.go:118: | Close | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/gcs/v5/client/read.go:15: | Read | 0.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/gcs/v5/client/spec/gen/main.go:14: | main | 0.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/gcs/v5/client/spec/gen/main.go:24: | currDir | 0.0% |
@@ -17,7 +18,10 @@
 | github.com/cloudquery/cloudquery/plugins/destination/gcs/v5/client/spec/table_path.go:9: | validateTableName | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/gcs/v5/client/spec/table_path.go:16: | staticPathPrefix | 100.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/gcs/v5/client/spec/table_path.go:28: | validatePathPrefix | 100.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/gcs/v5/client/test_connection.go:28: | NewConnectionTester | 92.3% |
+| github.com/cloudquery/cloudquery/plugins/destination/gcs/v5/client/test_connection.go:54: | bucketAccessErrorCode | 100.0% |
+| github.com/cloudquery/cloudquery/plugins/destination/gcs/v5/client/test_connection.go:75: | isCredentialsError | 80.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/gcs/v5/client/write.go:14: | WriteTable | 0.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/gcs/v5/client/write.go:47: | Write | 0.0% |
 | github.com/cloudquery/cloudquery/plugins/destination/gcs/v5/main.go:18: | main | 0.0% |
-| total: | (statements) | 31.6% |
+| total: | (statements) | 47.0% |
