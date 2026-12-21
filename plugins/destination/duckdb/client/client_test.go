@@ -23,7 +23,7 @@ import (
 
 func TestPlugin(t *testing.T) {
 	ctx := context.Background()
-	p := plugin.NewPlugin("duckdb", "development", New)
+	p := plugin.NewPlugin("duckdb", "development", New, plugin.WithFlushSupport())
 	spec := Spec{
 		ConnectionString: "?threads=1",
 		Debug:            true,
