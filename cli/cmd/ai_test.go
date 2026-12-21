@@ -120,7 +120,9 @@ func TestAIFileWriterRefusesSymlinks(t *testing.T) {
 	require.NoError(t, os.Symlink(outside, filepath.Join(workDir, "out.yaml")))
 	require.NoError(t, os.Symlink(filepath.Join(".github", "workflows", "ci.yml"), filepath.Join(workDir, "in.yaml")))
 
-	for _, name := range []string{"out", "in"} {
+	require.NoError(t, os.Mkdir(filepath.Join(workDir, "dir.yaml"), 0o755))
+
+	for _, name := range []string{"out", "in", "dir"} {
 		_, err := writer.write(name, ".yaml", "replaced")
 		require.ErrorIs(t, err, errAIFunctionCallRefused, name)
 	}
