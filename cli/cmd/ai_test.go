@@ -3,12 +3,17 @@ package cmd
 import (
 	"bufio"
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	cloudquery_api "github.com/cloudquery/cloudquery-api-go"
+	"github.com/cloudquery/cloudquery/cli/v6/internal/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -243,55 +248,64 @@ func TestRunAIFunctionCallOutputs(t *testing.T) {
 		functionCall string
 		arguments    map[string]any
 		wantOutput   string
+		wantOutcome  aiCallOutcome
 	}{
 		{
 			name:         "spec file created",
 			functionCall: "create_spec_file",
 			arguments:    map[string]any{"filename_without_extension": "sync", "content": "kind: source"},
 			wantOutput:   "Spec file created",
+			wantOutcome:  aiCallSucceeded,
 		},
 		{
 			name:         "SQL file created",
 			functionCall: "create_sql_file",
 			arguments:    map[string]any{"filename_without_extension": "query", "content": "select 1"},
 			wantOutput:   "SQL file created",
+			wantOutcome:  aiCallSucceeded,
 		},
 		{
 			name:         "creation declined",
 			functionCall: "create_spec_file",
 			arguments:    map[string]any{"filename_without_extension": "declined", "content": "kind: source"},
 			wantOutput:   "The user declined to write declined.yaml. Nothing was written.",
+			wantOutcome:  aiCallRefused,
 		},
 		{
 			name:         "overwrite declined",
 			functionCall: "create_sql_file",
 			arguments:    map[string]any{"filename_without_extension": "existing", "content": "select 1"},
 			wantOutput:   "The user declined to write existing.sql. Nothing was written.",
+			wantOutcome:  aiCallRefused,
 		},
 		{
 			name:         "path outside working directory",
 			functionCall: "create_spec_file",
 			arguments:    map[string]any{"filename_without_extension": "../outside", "content": "kind: source"},
 			wantOutput:   "The create_spec_file call was refused and nothing was changed:",
+			wantOutcome:  aiCallRefused,
 		},
 		{
 			name:         "non-string file name",
 			functionCall: "create_spec_file",
 			arguments:    map[string]any{"filename_without_extension": 42.0, "content": "kind: source"},
 			wantOutput:   "The create_spec_file call was refused and nothing was changed:",
+			wantOutcome:  aiCallRefused,
 		},
 		{
 			name:         "missing content",
 			functionCall: "create_sql_file",
 			arguments:    map[string]any{"filename_without_extension": "query2"},
 			wantOutput:   "The create_sql_file call was refused and nothing was changed:",
+			wantOutcome:  aiCallRefused,
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			output, err := runAIFunctionCall(context.Background(), tc.functionCall, tc.arguments, writer)
+			result, err := runAIFunctionCall(context.Background(), tc.functionCall, tc.arguments, writer)
 			require.NoError(t, err)
-			assert.True(t, strings.HasPrefix(output, tc.wantOutput), output)
+			assert.True(t, strings.HasPrefix(result.output, tc.wantOutput), result.output)
+			assert.Equal(t, tc.wantOutcome, result.outcome)
 		})
 	}
 
@@ -311,9 +325,10 @@ func TestRunAIFunctionCallRefusesCloudqueryTestOutsideWorkingDirectory(t *testin
 	writer, _ := newTestAIFileWriter(t, &writeRecorder{})
 
 	for _, name := range []any{"../outside", "/absolute", "dir/name", "-flag", 42.0} {
-		output, err := runAIFunctionCall(context.Background(), "cloudquery_test", map[string]any{"filename_without_extension": name}, writer)
+		result, err := runAIFunctionCall(context.Background(), "cloudquery_test", map[string]any{"filename_without_extension": name}, writer)
 		require.NoError(t, err)
-		assert.True(t, strings.HasPrefix(output, "The cloudquery_test call was refused"), output)
+		assert.True(t, strings.HasPrefix(result.output, "The cloudquery_test call was refused"), result.output)
+		assert.Equal(t, aiCallRefused, result.outcome)
 	}
 }
 
@@ -341,4 +356,143 @@ func TestConfirmAIWrite(t *testing.T) {
 			assert.Equal(t, prompt, out.String())
 		}
 	}
+}
+
+type chatRequest struct {
+	Message             string                   `json:"message"`
+	FunctionCallOutputs []api.FunctionCallOutput `json:"function_call_outputs"`
+}
+
+type chatStub struct {
+	requests  []chatRequest
+	responses []map[string]any
+}
+
+const maxChatStubRequests = 20
+
+func (s *chatStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var request chatRequest
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	s.requests = append(s.requests, request)
+	if len(s.requests) > maxChatStubRequests {
+		http.Error(w, "too many requests", http.StatusInternalServerError)
+		return
+	}
+	response := s.responses[min(len(s.requests), len(s.responses))-1]
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(response)
+}
+
+func createSpecFileResponse(callID, filename string) map[string]any {
+	return map[string]any{
+		"message":                 "",
+		"function_call":           "create_spec_file",
+		"function_call_id":        callID,
+		"function_call_arguments": map[string]any{"filename_without_extension": filename, "content": "kind: source"},
+	}
+}
+
+const aiStoppedMessage = "Stopped: the assistant kept making requests that were refused or declined."
+
+func runAISession(t *testing.T, stub *chatStub, stdin string) (string, error) {
+	t.Helper()
+	t.Chdir(t.TempDir())
+	stdout, err := os.Create(filepath.Join(t.TempDir(), "stdout"))
+	require.NoError(t, err)
+	originalStdout := os.Stdout
+	os.Stdout = stdout
+	defer func() {
+		os.Stdout = originalStdout
+		_ = stdout.Close()
+	}()
+	server := httptest.NewServer(stub)
+	t.Cleanup(server.Close)
+	client, err := cloudquery_api.NewClientWithResponses(server.URL)
+	require.NoError(t, err)
+	sessionErr := aiCmdInner(context.Background(), client, "test-team", false, strings.NewReader(stdin))
+	output, err := os.ReadFile(stdout.Name())
+	require.NoError(t, err)
+	return string(output), sessionErr
+}
+
+func TestAISessionStopsAfterRepeatedRefusedCalls(t *testing.T) {
+	stub := &chatStub{responses: []map[string]any{createSpecFileResponse("call", "../x")}}
+
+	output, err := runAISession(t, stub, "hello\n")
+	require.NoError(t, err)
+
+	assert.Len(t, stub.requests, 3)
+	assert.Contains(t, output, aiStoppedMessage)
+	assert.NoFileExists(t, filepath.Join("..", "x.yaml"))
+}
+
+func TestAISessionStopsWhenStdinIsClosed(t *testing.T) {
+	stub := &chatStub{responses: []map[string]any{createSpecFileResponse("call", "sync")}}
+
+	output, err := runAISession(t, stub, "hello\n")
+	require.NoError(t, err)
+
+	assert.Len(t, stub.requests, 3)
+	assert.Contains(t, output, aiStoppedMessage)
+	assert.NoFileExists(t, "sync.yaml")
+}
+
+func TestAISessionStopsWhenFailedTestsFollowDeclinedCalls(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	failingTest := map[string]any{
+		"message":                 "",
+		"function_call":           "cloudquery_test",
+		"function_call_id":        "test",
+		"function_call_arguments": map[string]any{"filename_without_extension": "sync"},
+	}
+	create := createSpecFileResponse("create", "sync")
+	stub := &chatStub{responses: []map[string]any{create, failingTest, create, failingTest, create, failingTest}}
+
+	output, err := runAISession(t, stub, "hello\n")
+	require.NoError(t, err)
+
+	assert.Len(t, stub.requests, 5)
+	assert.Contains(t, output, aiStoppedMessage)
+}
+
+func TestAISessionContinuesWhenSuccessfulCallFollowsRefusedCalls(t *testing.T) {
+	stub := &chatStub{responses: []map[string]any{
+		createSpecFileResponse("call-1", "../x"),
+		createSpecFileResponse("call-2", "../x"),
+		createSpecFileResponse("call-3", "sync"),
+		createSpecFileResponse("call-4", "../x"),
+		createSpecFileResponse("call-5", "../x"),
+		{"message": "Done"},
+	}}
+
+	output, err := runAISession(t, stub, "hello\ny\n")
+	require.NoError(t, err)
+
+	assert.Len(t, stub.requests, 6)
+	assert.NotContains(t, output, aiStoppedMessage)
+	assert.FileExists(t, "sync.yaml")
+}
+
+func TestAISessionAnswersPendingCallWithNextMessageAfterStopping(t *testing.T) {
+	stub := &chatStub{responses: []map[string]any{
+		createSpecFileResponse("call-1", "../x"),
+		createSpecFileResponse("call-2", "../x"),
+		createSpecFileResponse("call-3", "../x"),
+		{"message": "Done"},
+	}}
+
+	output, err := runAISession(t, stub, "hello\ntry again\nthanks\n")
+	require.NoError(t, err)
+
+	require.Len(t, stub.requests, 5)
+	assert.Contains(t, output, aiStoppedMessage)
+	afterStop := stub.requests[3]
+	assert.Equal(t, "try again", afterStop.Message)
+	require.Len(t, afterStop.FunctionCallOutputs, 1)
+	assert.Equal(t, "call-3", afterStop.FunctionCallOutputs[0].CallID)
+	assert.Contains(t, afterStop.FunctionCallOutputs[0].Output, "was refused")
+	assert.Equal(t, []api.FunctionCallOutput{}, stub.requests[4].FunctionCallOutputs)
 }
