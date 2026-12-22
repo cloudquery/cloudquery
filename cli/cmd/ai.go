@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -15,6 +16,7 @@ import (
 	gosync "sync"
 	"syscall"
 	"time"
+	"unicode"
 
 	cloudquery_api "github.com/cloudquery/cloudquery-api-go"
 	"github.com/cloudquery/cloudquery/cli/v6/internal/api"
@@ -197,8 +199,8 @@ func aiCmdInner(ctx context.Context, client *cloudquery_api.ClientWithResponses,
 		return fmt.Errorf("failed to open working directory: %w", err)
 	}
 	defer root.Close()
-	writer := newAIFileWriter(root, func(name string) (bool, error) {
-		return confirmAIOverwrite(scanner, name)
+	writer := newAIFileWriter(root, func(name string, exists bool) (bool, error) {
+		return confirmAIWrite(scanner, os.Stdout, name, exists)
 	})
 
 	for {
@@ -306,7 +308,7 @@ func dispatchAIFunctionCall(ctx context.Context, functionCall string, arguments 
 		return "", fmt.Errorf("failed to create %s: %w", file.label, err)
 	}
 	if !written {
-		return fmt.Sprintf("The user declined to overwrite the existing file %s%s. The file was not changed.", filenameWithoutExtension, file.extension), nil
+		return fmt.Sprintf("The user declined to write %s%s. Nothing was written.", filenameWithoutExtension, file.extension), nil
 	}
 	return file.createdOutput, nil
 }
@@ -336,14 +338,19 @@ func validateAIFilename(filenameWithoutExtension string) error {
 	if !filepath.IsLocal(filenameWithoutExtension) ||
 		filepath.Base(filenameWithoutExtension) != filenameWithoutExtension ||
 		strings.HasPrefix(filenameWithoutExtension, "-") ||
-		strings.HasPrefix(filenameWithoutExtension, ".") {
+		strings.HasPrefix(filenameWithoutExtension, ".") ||
+		strings.ContainsFunc(filenameWithoutExtension, func(r rune) bool { return !unicode.IsPrint(r) }) {
 		return fmt.Errorf("%w: file name %q must be a plain file name in the working directory", errAIFunctionCallRefused, filenameWithoutExtension)
 	}
 	return nil
 }
 
-func confirmAIOverwrite(scanner *bufio.Scanner, name string) (bool, error) {
-	fmt.Printf("%s already exists. Overwrite it? [y/N]: ", name)
+func confirmAIWrite(scanner *bufio.Scanner, out io.Writer, name string, exists bool) (bool, error) {
+	if exists {
+		fmt.Fprintf(out, "%s already exists. Overwrite it? [y/N]: ", name)
+	} else {
+		fmt.Fprintf(out, "The AI assistant wants to create %s. Create it? [y/N]: ", name)
+	}
 	if !scanner.Scan() {
 		return false, scanner.Err()
 	}
@@ -352,13 +359,13 @@ func confirmAIOverwrite(scanner *bufio.Scanner, name string) (bool, error) {
 }
 
 type aiFileWriter struct {
-	root             *os.Root
-	confirmOverwrite func(name string) (bool, error)
-	created          map[string]bool
+	root         *os.Root
+	confirmWrite func(name string, exists bool) (bool, error)
+	created      map[string]fs.FileInfo
 }
 
-func newAIFileWriter(root *os.Root, confirmOverwrite func(name string) (bool, error)) *aiFileWriter {
-	return &aiFileWriter{root: root, confirmOverwrite: confirmOverwrite, created: map[string]bool{}}
+func newAIFileWriter(root *os.Root, confirmWrite func(name string, exists bool) (bool, error)) *aiFileWriter {
+	return &aiFileWriter{root: root, confirmWrite: confirmWrite, created: map[string]fs.FileInfo{}}
 }
 
 func (w *aiFileWriter) write(filenameWithoutExtension, extension, content string) (bool, error) {
@@ -368,32 +375,50 @@ func (w *aiFileWriter) write(filenameWithoutExtension, extension, content string
 	name := filenameWithoutExtension + extension
 
 	info, err := w.root.Lstat(name)
+	exists := err == nil
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
 		return false, err
 	case !info.Mode().IsRegular():
 		return false, fmt.Errorf("%w: %s exists and is not a regular file", errAIFunctionCallRefused, name)
-	case !w.created[name]:
-		overwrite, err := w.confirmOverwrite(name)
-		if err != nil || !overwrite {
+	}
+
+	if !w.wroteThisFile(name, info) {
+		confirmed, err := w.confirmWrite(name, exists)
+		if err != nil || !confirmed {
 			return false, err
 		}
 	}
 
-	file, err := w.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
+	flags := os.O_WRONLY | os.O_TRUNC
+	if !exists {
+		flags = os.O_WRONLY | os.O_CREATE | os.O_EXCL
+	}
+	file, err := w.root.OpenFile(name, flags, 0644)
+	if errors.Is(err, fs.ErrExist) || errors.Is(err, fs.ErrNotExist) {
+		return false, fmt.Errorf("%w: %s changed while waiting for the answer", errAIFunctionCallRefused, name)
+	}
 	if err != nil {
 		return false, err
 	}
-	_, writeErr := file.WriteString(content)
+	written, writeErr := file.Stat()
+	if writeErr == nil {
+		_, writeErr = file.WriteString(content)
+	}
 	if closeErr := file.Close(); writeErr == nil {
 		writeErr = closeErr
 	}
 	if writeErr != nil {
 		return false, writeErr
 	}
-	w.created[name] = true
+	w.created[name] = written
 	return true, nil
+}
+
+func (w *aiFileWriter) wroteThisFile(name string, current fs.FileInfo) bool {
+	previous, ok := w.created[name]
+	return ok && current != nil && os.SameFile(previous, current)
 }
 
 func cloudqueryTest(filenameWithoutExtension string) string {
