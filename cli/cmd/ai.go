@@ -269,7 +269,7 @@ func answerAIFunctionCalls(ctx context.Context, client *cloudquery_api.ClientWit
 		switch result.outcome {
 		case aiCallRefused:
 			consecutiveRefusals++
-		case aiCallSucceeded:
+		case aiCallWroteFile:
 			consecutiveRefusals = 0
 		}
 		if consecutiveRefusals == maxConsecutiveAIRefusals {
@@ -289,9 +289,9 @@ func answerAIFunctionCalls(ctx context.Context, client *cloudquery_api.ClientWit
 type aiCallOutcome int
 
 const (
-	aiCallFailed aiCallOutcome = iota
+	aiCallNeutral aiCallOutcome = iota
 	aiCallRefused
-	aiCallSucceeded
+	aiCallWroteFile
 )
 
 type aiFunctionCallResult struct {
@@ -356,7 +356,7 @@ func dispatchAIFunctionCall(ctx context.Context, functionCall string, arguments 
 			outcome: aiCallRefused,
 		}, nil
 	}
-	return aiFunctionCallResult{output: file.createdOutput, outcome: aiCallSucceeded}, nil
+	return aiFunctionCallResult{output: file.createdOutput, outcome: aiCallWroteFile}, nil
 }
 
 func runAICloudqueryTest(ctx context.Context, arguments map[string]any) (aiFunctionCallResult, error) {
@@ -494,11 +494,11 @@ func cloudqueryTest(filenameWithoutExtension string) aiFunctionCallResult {
 	if err != nil {
 		return aiFunctionCallResult{
 			output:  fmt.Sprintf("cloudquery test failed: %v\nOutput:\n%s", err, out.String()),
-			outcome: aiCallFailed,
+			outcome: aiCallNeutral,
 		}
 	}
 	return aiFunctionCallResult{
 		output:  fmt.Sprintf("Result of cloudquery test:\n%s", out.String()),
-		outcome: aiCallSucceeded,
+		outcome: aiCallNeutral,
 	}
 }

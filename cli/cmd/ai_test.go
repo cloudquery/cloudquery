@@ -255,14 +255,14 @@ func TestRunAIFunctionCallOutputs(t *testing.T) {
 			functionCall: "create_spec_file",
 			arguments:    map[string]any{"filename_without_extension": "sync", "content": "kind: source"},
 			wantOutput:   "Spec file created",
-			wantOutcome:  aiCallSucceeded,
+			wantOutcome:  aiCallWroteFile,
 		},
 		{
 			name:         "SQL file created",
 			functionCall: "create_sql_file",
 			arguments:    map[string]any{"filename_without_extension": "query", "content": "select 1"},
 			wantOutput:   "SQL file created",
-			wantOutcome:  aiCallSucceeded,
+			wantOutcome:  aiCallWroteFile,
 		},
 		{
 			name:         "creation declined",
@@ -395,6 +395,23 @@ func createSpecFileResponse(callID, filename string) map[string]any {
 	}
 }
 
+func cloudqueryTestResponse(callID, filename string) map[string]any {
+	return map[string]any{
+		"message":                 "",
+		"function_call":           "cloudquery_test",
+		"function_call_id":        callID,
+		"function_call_arguments": map[string]any{"filename_without_extension": filename},
+	}
+}
+
+func installPassingCloudqueryStub(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "cloudquery"), []byte("#!/bin/sh\nexit 0\n"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "cloudquery.bat"), []byte("@exit /b 0\r\n"), 0o755))
+	t.Setenv("PATH", dir)
+}
+
 const aiStoppedMessage = "Stopped: the assistant kept making requests that were refused or declined."
 
 func runAISession(t *testing.T, stub *chatStub, stdin string) (string, error) {
@@ -442,12 +459,7 @@ func TestAISessionStopsWhenStdinIsClosed(t *testing.T) {
 
 func TestAISessionStopsWhenFailedTestsFollowDeclinedCalls(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	failingTest := map[string]any{
-		"message":                 "",
-		"function_call":           "cloudquery_test",
-		"function_call_id":        "test",
-		"function_call_arguments": map[string]any{"filename_without_extension": "sync"},
-	}
+	failingTest := cloudqueryTestResponse("test", "sync")
 	create := createSpecFileResponse("create", "sync")
 	stub := &chatStub{responses: []map[string]any{create, failingTest, create, failingTest, create, failingTest}}
 
@@ -458,7 +470,23 @@ func TestAISessionStopsWhenFailedTestsFollowDeclinedCalls(t *testing.T) {
 	assert.Contains(t, output, aiStoppedMessage)
 }
 
-func TestAISessionContinuesWhenSuccessfulCallFollowsRefusedCalls(t *testing.T) {
+func TestAISessionStopsWhenPassingTestsFollowDeclinedCalls(t *testing.T) {
+	installPassingCloudqueryStub(t)
+	passingTest := cloudqueryTestResponse("test", "sync")
+	create := createSpecFileResponse("create", "sync")
+	stub := &chatStub{responses: []map[string]any{create, passingTest, create, passingTest, create, passingTest}}
+
+	output, err := runAISession(t, stub, "hello\n")
+	require.NoError(t, err)
+
+	require.Len(t, stub.requests, 5)
+	assert.Contains(t, output, aiStoppedMessage)
+	afterPassingTest := stub.requests[2]
+	require.Len(t, afterPassingTest.FunctionCallOutputs, 1)
+	assert.Contains(t, afterPassingTest.FunctionCallOutputs[0].Output, "Result of cloudquery test:")
+}
+
+func TestAISessionContinuesWhenFileWriteFollowsRefusedCalls(t *testing.T) {
 	stub := &chatStub{responses: []map[string]any{
 		createSpecFileResponse("call-1", "../x"),
 		createSpecFileResponse("call-2", "../x"),
