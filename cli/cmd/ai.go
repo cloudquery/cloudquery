@@ -247,10 +247,10 @@ func aiCmdInner(ctx context.Context, client *cloudquery_api.ClientWithResponses,
 	return nil
 }
 
-const maxConsecutiveAIRefusals = 3
+const maxAIRefusalsWithoutWrite = 3
 
 func answerAIFunctionCalls(ctx context.Context, client *cloudquery_api.ClientWithResponses, teamName string, response *api.ChatResponse, writer *aiFileWriter) (*api.ChatResponse, []api.FunctionCallOutput, error) {
-	consecutiveRefusals := 0
+	refusalsSinceLastWrite := 0
 	for response.FunctionCall != nil {
 		functionCall := *response.FunctionCall
 		result, err := runAIFunctionCall(ctx, functionCall, response.FunctionCallArguments, writer)
@@ -268,11 +268,11 @@ func answerAIFunctionCalls(ctx context.Context, client *cloudquery_api.ClientWit
 
 		switch result.outcome {
 		case aiCallRefused:
-			consecutiveRefusals++
+			refusalsSinceLastWrite++
 		case aiCallWroteFile:
-			consecutiveRefusals = 0
+			refusalsSinceLastWrite = 0
 		}
-		if consecutiveRefusals == maxConsecutiveAIRefusals {
+		if refusalsSinceLastWrite == maxAIRefusalsWithoutWrite {
 			return response, outputs, nil
 		}
 
@@ -369,7 +369,7 @@ func runAICloudqueryTest(ctx context.Context, arguments map[string]any) (aiFunct
 	}
 	stop := startSpinner(ctx, testMessages)
 	defer stop()
-	return cloudqueryTest(filenameWithoutExtension), nil
+	return aiFunctionCallResult{output: cloudqueryTest(filenameWithoutExtension), outcome: aiCallNeutral}, nil
 }
 
 func stringArgument(arguments map[string]any, key string) (string, error) {
@@ -485,20 +485,14 @@ func (w *aiFileWriter) wroteThisFile(name string, current fs.FileInfo) bool {
 		previous.ModTime().Equal(current.ModTime())
 }
 
-func cloudqueryTest(filenameWithoutExtension string) aiFunctionCallResult {
+func cloudqueryTest(filenameWithoutExtension string) string {
 	cmd := exec.Command("cloudquery", "test", filenameWithoutExtension+".yaml")
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
 	err := cmd.Run()
 	if err != nil {
-		return aiFunctionCallResult{
-			output:  fmt.Sprintf("cloudquery test failed: %v\nOutput:\n%s", err, out.String()),
-			outcome: aiCallNeutral,
-		}
+		return fmt.Sprintf("cloudquery test failed: %v\nOutput:\n%s", err, out.String())
 	}
-	return aiFunctionCallResult{
-		output:  fmt.Sprintf("Result of cloudquery test:\n%s", out.String()),
-		outcome: aiCallNeutral,
-	}
+	return fmt.Sprintf("Result of cloudquery test:\n%s", out.String())
 }
