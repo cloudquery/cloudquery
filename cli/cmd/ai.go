@@ -391,16 +391,30 @@ func (w *aiFileWriter) write(filenameWithoutExtension, extension, content string
 		}
 	}
 
-	flags := os.O_WRONLY | os.O_TRUNC
+	changedWhileAsking := fmt.Errorf("%w: %s changed while waiting for the answer", errAIFunctionCallRefused, name)
+	flags := os.O_WRONLY
 	if !exists {
 		flags = os.O_WRONLY | os.O_CREATE | os.O_EXCL
 	}
 	file, err := w.root.OpenFile(name, flags, 0644)
 	if errors.Is(err, fs.ErrExist) || errors.Is(err, fs.ErrNotExist) {
-		return false, fmt.Errorf("%w: %s changed while waiting for the answer", errAIFunctionCallRefused, name)
+		return false, changedWhileAsking
 	}
 	if err != nil {
 		return false, err
+	}
+	if exists {
+		opened, err := file.Stat()
+		if err == nil && !os.SameFile(info, opened) {
+			err = changedWhileAsking
+		}
+		if err == nil {
+			err = file.Truncate(0)
+		}
+		if err != nil {
+			_ = file.Close()
+			return false, err
+		}
 	}
 	_, writeErr := file.WriteString(content)
 	if closeErr := file.Close(); writeErr == nil {

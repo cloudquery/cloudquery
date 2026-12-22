@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -111,25 +112,63 @@ func TestAIFileWriterRewritesFileItCreatedWithoutAskingAgain(t *testing.T) {
 	assert.Equal(t, []writeQuestion{{name: "sync.yaml", exists: false}}, recorder.asked)
 }
 
-func TestAIFileWriterAsksAgainWhenCreatedFileWasReplaced(t *testing.T) {
+func TestAIFileWriterAsksAgainWhenCreatedFileWasChanged(t *testing.T) {
+	changes := map[string]func(t *testing.T, path string){
+		"replaced with a bigger file": func(t *testing.T, path string) {
+			require.NoError(t, os.Remove(path))
+			require.NoError(t, os.WriteFile(path, []byte("user file"), 0o644))
+		},
+		"edited in place with the same size": func(t *testing.T, path string) {
+			require.NoError(t, os.WriteFile(path, []byte("user!"), 0o644))
+			later := time.Now().Add(time.Hour)
+			require.NoError(t, os.Chtimes(path, later, later))
+		},
+	}
+	for description, change := range changes {
+		t.Run(description, func(t *testing.T) {
+			recorder := &writeRecorder{}
+			writer, parent := newTestAIFileWriter(t, recorder)
+			path := filepath.Join(parent, "work", "sync.yaml")
+
+			_, err := writer.write("sync", ".yaml", "first")
+			require.NoError(t, err)
+			change(t, path)
+			before, err := os.ReadFile(path)
+			require.NoError(t, err)
+			recorder.declined = map[string]bool{"sync.yaml": true}
+
+			written, err := writer.write("sync", ".yaml", "second")
+			require.NoError(t, err)
+			assert.False(t, written)
+
+			after, err := os.ReadFile(path)
+			require.NoError(t, err)
+			assert.Equal(t, before, after)
+			assert.Equal(t, []writeQuestion{{name: "sync.yaml", exists: false}, {name: "sync.yaml", exists: true}}, recorder.asked)
+		})
+	}
+}
+
+func TestAIFileWriterDoesNotFollowSymlinkSwappedInWhileAsking(t *testing.T) {
 	recorder := &writeRecorder{}
 	writer, parent := newTestAIFileWriter(t, recorder)
-	path := filepath.Join(parent, "work", "sync.yaml")
+	workDir := filepath.Join(parent, "work")
+	other := filepath.Join(workDir, "other.yaml")
+	prod := filepath.Join(workDir, "prod.yaml")
+	require.NoError(t, os.WriteFile(other, []byte("other"), 0o644))
+	require.NoError(t, os.WriteFile(prod, []byte("prod"), 0o644))
+	writer.confirmWrite = func(name string, exists bool) (bool, error) {
+		require.NoError(t, os.Remove(prod))
+		require.NoError(t, os.Symlink("other.yaml", prod))
+		return true, nil
+	}
 
-	_, err := writer.write("sync", ".yaml", "first")
-	require.NoError(t, err)
-	require.NoError(t, os.Remove(path))
-	require.NoError(t, os.WriteFile(path, []byte("user file"), 0o644))
-	recorder.declined = map[string]bool{"sync.yaml": true}
+	_, err := writer.write("prod", ".yaml", "replaced")
+	require.ErrorIs(t, err, errAIFunctionCallRefused)
 
-	written, err := writer.write("sync", ".yaml", "second")
+	content, err := os.ReadFile(other)
 	require.NoError(t, err)
-	assert.False(t, written)
-
-	content, err := os.ReadFile(path)
-	require.NoError(t, err)
-	assert.Equal(t, "user file", string(content))
-	assert.Equal(t, []writeQuestion{{name: "sync.yaml", exists: false}, {name: "sync.yaml", exists: true}}, recorder.asked)
+	assert.Equal(t, "other", string(content))
 }
 
 func TestAIFileWriterAsksBeforeOverwritingExistingFile(t *testing.T) {
