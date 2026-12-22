@@ -1,5 +1,13 @@
 # Changelog
 
+## [5.5.2](https://github.com/cloudquery/cloudquery/compare/plugins-destination-snowflake-v5.5.1...plugins-destination-snowflake-v5.5.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **deps:** Update go module directive to v1.27.4 ([#23892](https://github.com/cloudquery/cloudquery/issues/23892)) ([cdd644f](https://github.com/cloudquery/cloudquery/commit/cdd644f132b06112819ac568913607bc1c779011))
+* Migrate Snowflake primary key column renames without losing rows ATL-989 ([#23945](https://github.com/cloudquery/cloudquery/issues/23945)) ([15e443f](https://github.com/cloudquery/cloudquery/commit/15e443f18134965c9fda8a428a13a6af7bc10215))
+
 ## [5.5.1](https://github.com/cloudquery/cloudquery/compare/plugins-destination-snowflake-v5.5.0...plugins-destination-snowflake-v5.5.1) (2026-12-16)
 
 
