@@ -402,15 +402,16 @@ func (w *aiFileWriter) write(filenameWithoutExtension, extension, content string
 	if err != nil {
 		return false, err
 	}
-	written, writeErr := file.Stat()
-	if writeErr == nil {
-		_, writeErr = file.WriteString(content)
-	}
+	_, writeErr := file.WriteString(content)
 	if closeErr := file.Close(); writeErr == nil {
 		writeErr = closeErr
 	}
 	if writeErr != nil {
 		return false, writeErr
+	}
+	written, err := w.root.Lstat(name)
+	if err != nil {
+		return false, err
 	}
 	w.created[name] = written
 	return true, nil
@@ -418,7 +419,10 @@ func (w *aiFileWriter) write(filenameWithoutExtension, extension, content string
 
 func (w *aiFileWriter) wroteThisFile(name string, current fs.FileInfo) bool {
 	previous, ok := w.created[name]
-	return ok && current != nil && os.SameFile(previous, current)
+	return ok && current != nil &&
+		os.SameFile(previous, current) &&
+		previous.Size() == current.Size() &&
+		previous.ModTime().Equal(current.ModTime())
 }
 
 func cloudqueryTest(filenameWithoutExtension string) string {
