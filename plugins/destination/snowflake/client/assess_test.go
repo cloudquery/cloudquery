@@ -138,13 +138,13 @@ func TestAssessTablesAddedPrimaryKeyColumn(t *testing.T) {
 
 	require.Equal(t, plugin.TableFinding{
 		TableName:          "okta_policy_rules",
-		Category:           plugin.AssessCategoryManualMigrationRequired,
-		SafeModeBehavior:   behaviorMigrateFails,
-		ForcedModeBehavior: behaviorMigrateFails,
+		Category:           plugin.AssessCategoryAutomaticallyMigratable,
+		SafeModeBehavior:   behaviorMigrateTable,
+		ForcedModeBehavior: behaviorMigrateTable,
 		Columns: []plugin.ColumnFinding{
-			{ColumnName: "policy_id", Category: plugin.AssessCategoryManualMigrationRequired, NewType: "text", SafeModeBehavior: behaviorMigrateFails, ForcedModeBehavior: behaviorMigrateFails},
-			{ColumnName: "actions", Category: plugin.AssessCategoryManualMigrationRequired, NewType: "variant", SafeModeBehavior: behaviorMigrateFails, ForcedModeBehavior: behaviorMigrateFails},
-			{ColumnName: "conditions", Category: plugin.AssessCategoryManualMigrationRequired, NewType: "variant", SafeModeBehavior: behaviorMigrateFails, ForcedModeBehavior: behaviorMigrateFails},
+			{ColumnName: "policy_id", Category: plugin.AssessCategoryAutomaticallyMigratable, NewType: "text", SafeModeBehavior: "adds the column, existing rows leave it empty, " + behaviorReplacePK, ForcedModeBehavior: "adds the column, existing rows leave it empty, " + behaviorReplacePK},
+			{ColumnName: "actions", Category: plugin.AssessCategoryAutomaticallyMigratable, NewType: "variant", SafeModeBehavior: "adds the column", ForcedModeBehavior: "adds the column"},
+			{ColumnName: "conditions", Category: plugin.AssessCategoryAutomaticallyMigratable, NewType: "variant", SafeModeBehavior: "adds the column", ForcedModeBehavior: "adds the column"},
 		},
 	}, assessTable(t, plugin.TablePair{Old: oldTable, New: newTable}))
 }
@@ -355,7 +355,7 @@ func TestAssessTablesWholeTable(t *testing.T) {
 	}
 }
 
-func TestAssessTablesPrimaryKeyColumnSwap(t *testing.T) {
+func TestAssessTablesPrimaryKeyColumnRename(t *testing.T) {
 	oldTable := &schema.Table{Name: "okta_policy_rules", Columns: schema.ColumnList{
 		{Name: "id", Type: arrow.BinaryTypes.String, PrimaryKey: true},
 		{Name: "region", Type: arrow.BinaryTypes.String, PrimaryKey: true},
@@ -363,18 +363,28 @@ func TestAssessTablesPrimaryKeyColumnSwap(t *testing.T) {
 	newTable := oldTable.Copy(nil)
 	newTable.Columns = append(newTable.Columns[1:], schema.Column{Name: "policy_id", Type: arrow.BinaryTypes.String, PrimaryKey: true})
 
+	require.Equal(t, plugin.TableFinding{
+		TableName:          "okta_policy_rules",
+		Category:           plugin.AssessCategoryAutomaticallyMigratable,
+		SafeModeBehavior:   behaviorMigrateTable,
+		ForcedModeBehavior: behaviorMigrateTable,
+		Columns: []plugin.ColumnFinding{
+			{ColumnName: "policy_id", Category: plugin.AssessCategoryAutomaticallyMigratable, NewType: "text", SafeModeBehavior: "adds the column, existing rows leave it empty, " + behaviorReplacePK, ForcedModeBehavior: "adds the column, existing rows leave it empty, " + behaviorReplacePK},
+			{ColumnName: "id", Category: plugin.AssessCategoryAutomaticallyMigratable, OldType: "text", SafeModeBehavior: "keeps the column, new rows leave it empty, " + behaviorReplacePK, ForcedModeBehavior: "keeps the column, new rows leave it empty, " + behaviorReplacePK},
+		},
+	}, assessTable(t, plugin.TablePair{Old: oldTable, New: newTable}))
+}
+
+func TestAssessTablesAddedNotNullPrimaryKeyColumn(t *testing.T) {
+	oldTable := &schema.Table{Name: "test_table", Columns: schema.ColumnList{
+		{Name: "id", Type: arrow.BinaryTypes.String, PrimaryKey: true, NotNull: true},
+	}}
+	newTable := oldTable.Copy(nil)
+	newTable.Columns = append(newTable.Columns, schema.Column{Name: "project_id", Type: arrow.BinaryTypes.String, PrimaryKey: true, NotNull: true})
+
 	finding := assessTable(t, plugin.TablePair{Old: oldTable, New: newTable})
-	require.Equal(t, plugin.AssessCategoryManualMigrationRequired, finding.Category)
-	require.Equal(t, behaviorRejectChanges, finding.SafeModeBehavior)
-	require.Equal(t, behaviorRecreateTable, finding.ForcedModeBehavior)
-	categories := make(map[string]plugin.AssessCategory, len(finding.Columns))
-	for _, column := range finding.Columns {
-		categories[column.ColumnName] = column.Category
-	}
-	require.Equal(t, map[string]plugin.AssessCategory{
-		"id":        plugin.AssessCategoryManualMigrationRequired,
-		"policy_id": plugin.AssessCategoryAutomaticallyMigratable,
-	}, categories)
+	require.Equal(t, plugin.AssessCategoryAutomaticallyMigratable, finding.Category)
+	require.Equal(t, behaviorMigrateTable, finding.ForcedModeBehavior)
 }
 
 func TestAssessTablesPrimaryKeyChangeWithTypeChange(t *testing.T) {

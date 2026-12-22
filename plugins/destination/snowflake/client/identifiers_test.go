@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,7 +66,7 @@ func TestMigrationStatementsQuoteIdentifiers(t *testing.T) {
 
 		require.Equal(t, []recordedStatement{
 			{query: "create table if not exists " + tc.quotedTable + " (" + tc.quotedCol + " text not null constraint " + tc.quotedUnique + " unique, constraint " + tc.quotedPK + " primary key (" + tc.quotedCol + "))"},
-			{query: "alter table " + tc.quotedTable + " add column " + tc.quotedCol + " text not null constraint " + tc.quotedUnique + " unique"},
+			{query: "alter table " + tc.quotedTable + " add column " + tc.quotedCol + " text constraint " + tc.quotedUnique + " unique"},
 			{query: "alter table " + tc.quotedTable + " alter column " + tc.quotedCol + " drop not null"},
 			{query: "alter table " + tc.quotedTable + " drop unique (" + tc.quotedCol + ")"},
 			{query: "alter table " + tc.quotedTable + " add constraint " + tc.quotedPK + " primary key(" + tc.quotedCol + ")"},
@@ -142,6 +143,7 @@ type recordedStatement struct {
 type statementRecorder struct {
 	mu       sync.Mutex
 	recorded []recordedStatement
+	failOn   string
 }
 
 func newRecordingClient(t *testing.T) (*Client, *statementRecorder) {
@@ -186,6 +188,9 @@ func (*statementRecorder) Begin() (driver.Tx, error)                      { retu
 
 func (r *statementRecorder) ExecContext(_ context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
 	r.record(query, args)
+	if r.failOn != "" && strings.Contains(query, r.failOn) {
+		return nil, errors.New("statement failed")
+	}
 	return driver.RowsAffected(0), nil
 }
 
