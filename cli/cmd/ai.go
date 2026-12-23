@@ -238,7 +238,7 @@ func aiCmdInner(ctx context.Context, client *cloudquery_api.ClientWithResponses,
 			return err
 		}
 		if stopReason != "" {
-			fmt.Printf("\nStopped: the assistant %s. Tell it what to do differently, or type 'exit'.\n\n", stopReason)
+			fmt.Printf("\nStopped: the assistant %s. Tell it how to continue, or type 'exit'.\n\n", stopReason)
 			continue
 		}
 
