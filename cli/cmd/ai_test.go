@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -368,7 +369,7 @@ type chatStub struct {
 	responses []map[string]any
 }
 
-const maxChatStubRequests = 20
+const maxChatStubRequests = 40
 
 func (s *chatStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var request chatRequest
@@ -395,12 +396,12 @@ func createSpecFileResponse(callID, filename string) map[string]any {
 	}
 }
 
-func cloudqueryTestResponse(callID, filename string) map[string]any {
+func cloudqueryTestResponse(callID string) map[string]any {
 	return map[string]any{
 		"message":                 "",
 		"function_call":           "cloudquery_test",
 		"function_call_id":        callID,
-		"function_call_arguments": map[string]any{"filename_without_extension": filename},
+		"function_call_arguments": map[string]any{"filename_without_extension": "sync"},
 	}
 }
 
@@ -412,7 +413,10 @@ func installPassingCloudqueryStub(t *testing.T) {
 	t.Setenv("PATH", dir)
 }
 
-const aiStoppedMessage = "Stopped: the assistant kept making requests that were refused or declined."
+const (
+	aiStoppedMessage          = "Stopped: the assistant kept making requests that were refused or declined."
+	aiStoppedCallLimitMessage = "Stopped: the assistant made 25 requests without finishing."
+)
 
 func runAISession(t *testing.T, stub *chatStub, stdin string) (string, error) {
 	t.Helper()
@@ -459,7 +463,7 @@ func TestAISessionStopsWhenStdinIsClosed(t *testing.T) {
 
 func TestAISessionStopsWhenFailedTestsFollowDeclinedCalls(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	failingTest := cloudqueryTestResponse("test", "sync")
+	failingTest := cloudqueryTestResponse("test")
 	create := createSpecFileResponse("create", "sync")
 	stub := &chatStub{responses: []map[string]any{create, failingTest, create, failingTest, create, failingTest}}
 
@@ -472,7 +476,7 @@ func TestAISessionStopsWhenFailedTestsFollowDeclinedCalls(t *testing.T) {
 
 func TestAISessionStopsWhenPassingTestsFollowDeclinedCalls(t *testing.T) {
 	installPassingCloudqueryStub(t)
-	passingTest := cloudqueryTestResponse("test", "sync")
+	passingTest := cloudqueryTestResponse("test")
 	create := createSpecFileResponse("create", "sync")
 	stub := &chatStub{responses: []map[string]any{create, passingTest, create, passingTest, create, passingTest}}
 
@@ -523,4 +527,68 @@ func TestAISessionAnswersPendingCallWithNextMessageAfterStopping(t *testing.T) {
 	assert.Equal(t, "call-3", afterStop.FunctionCallOutputs[0].CallID)
 	assert.Contains(t, afterStop.FunctionCallOutputs[0].Output, "was refused")
 	assert.Equal(t, []api.FunctionCallOutput{}, stub.requests[4].FunctionCallOutputs)
+}
+
+func TestAISessionStopsAtCallLimit(t *testing.T) {
+	passingTest := cloudqueryTestResponse("test")
+	refused := createSpecFileResponse("refused", "../x")
+	write := createSpecFileResponse("write", "sync")
+	cases := []struct {
+		name      string
+		stdin     string
+		responses []map[string]any
+	}{
+		{name: "only tests", stdin: "hello\n", responses: []map[string]any{passingTest}},
+		{name: "two refusals and then only tests", stdin: "hello\n", responses: []map[string]any{refused, refused, passingTest}},
+		{name: "rewrites of an accepted file", stdin: "hello\ny\n", responses: []map[string]any{write}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			installPassingCloudqueryStub(t)
+			stub := &chatStub{responses: tc.responses}
+
+			output, err := runAISession(t, stub, tc.stdin)
+			require.NoError(t, err)
+
+			assert.Len(t, stub.requests, 25)
+			assert.Contains(t, output, aiStoppedCallLimitMessage)
+			assert.NotContains(t, output, aiStoppedMessage)
+		})
+	}
+}
+
+func TestAISessionContinuesBelowCallLimit(t *testing.T) {
+	installPassingCloudqueryStub(t)
+	responses := slices.Repeat([]map[string]any{cloudqueryTestResponse("test")}, 24)
+	stub := &chatStub{responses: append(responses, map[string]any{"message": "Done"})}
+
+	output, err := runAISession(t, stub, "hello\n")
+	require.NoError(t, err)
+
+	assert.Len(t, stub.requests, 25)
+	assert.NotContains(t, output, "Stopped:")
+	assert.Contains(t, output, "Done")
+}
+
+func TestAISessionRestartsCallLimitWithNextMessage(t *testing.T) {
+	installPassingCloudqueryStub(t)
+	responses := slices.Repeat([]map[string]any{cloudqueryTestResponse("test")}, 24)
+	responses = append(responses,
+		cloudqueryTestResponse("last-before-stop"),
+		cloudqueryTestResponse("first-after-stop"),
+		map[string]any{"message": "Done"},
+	)
+	stub := &chatStub{responses: responses}
+
+	output, err := runAISession(t, stub, "hello\ngo on\n")
+	require.NoError(t, err)
+
+	require.Len(t, stub.requests, 27)
+	assert.Equal(t, 1, strings.Count(output, "Stopped:"))
+	assert.Contains(t, output, "Done")
+	afterStop := stub.requests[25]
+	assert.Equal(t, "go on", afterStop.Message)
+	require.Len(t, afterStop.FunctionCallOutputs, 1)
+	assert.Equal(t, "last-before-stop", afterStop.FunctionCallOutputs[0].CallID)
+	assert.Contains(t, afterStop.FunctionCallOutputs[0].Output, "Result of cloudquery test:")
 }
