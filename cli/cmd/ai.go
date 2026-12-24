@@ -4,14 +4,19 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	gosync "sync"
 	"syscall"
 	"time"
+	"unicode"
 
 	cloudquery_api "github.com/cloudquery/cloudquery-api-go"
 	"github.com/cloudquery/cloudquery/cli/v6/internal/api"
@@ -154,7 +159,7 @@ func aiCmd(ctx context.Context, client *cloudquery_api.ClientWithResponses, team
 	errCh := make(chan error)
 
 	go func() {
-		errCh <- aiCmdInner(ctx, client, teamName, resumeConversation)
+		errCh <- aiCmdInner(ctx, client, teamName, resumeConversation, os.Stdin)
 	}()
 
 	select {
@@ -173,7 +178,7 @@ func aiCmd(ctx context.Context, client *cloudquery_api.ClientWithResponses, team
 	}
 }
 
-func aiCmdInner(ctx context.Context, client *cloudquery_api.ClientWithResponses, teamName string, resumeConversation bool) error {
+func aiCmdInner(ctx context.Context, client *cloudquery_api.ClientWithResponses, teamName string, resumeConversation bool, stdin io.Reader) error {
 	aiMuted.Println(`Your conversation with the AI may be recorded for quality assurance purposes. If you prefer not to use AI-assisted setup, run cloudquery init --disable-ai.`)
 	fmt.Println()
 	aiSuccess.Println("🤖 CloudQuery AI Assistant")
@@ -187,8 +192,18 @@ func aiCmdInner(ctx context.Context, client *cloudquery_api.ClientWithResponses,
 	}
 	fmt.Println()
 
-	scanner := bufio.NewScanner(os.Stdin)
+	scanner := bufio.NewScanner(stdin)
 
+	root, err := os.OpenRoot(".")
+	if err != nil {
+		return fmt.Errorf("failed to open working directory: %w", err)
+	}
+	defer root.Close()
+	writer := newAIFileWriter(root, func(name string, exists bool) (bool, error) {
+		return confirmAIWrite(scanner, os.Stdout, name, exists)
+	})
+
+	unsentOutputs := []api.FunctionCallOutput{}
 	for {
 		fmt.Print(aiInfo.Sprint("You: "))
 		if !scanner.Scan() {
@@ -211,84 +226,20 @@ func aiCmdInner(ctx context.Context, client *cloudquery_api.ClientWithResponses,
 		// Show spinner while waiting for API response
 		stop := startSpinner(ctx, generalMessages)
 
-		response, err := api.Chat(ctx, client, teamName, &userInput, &[]api.FunctionCallOutput{})
+		response, err := api.Chat(ctx, client, teamName, &userInput, &unsentOutputs)
 		stop() // Stop the spinner
 
 		if err != nil {
 			return fmt.Errorf("failed to chat: %w", err)
 		}
-		for response.FunctionCall != nil {
-			switch *response.FunctionCall {
-			case "create_spec_file":
-				err := createSpecFile(response.FunctionCallArguments["filename_without_extension"].(string), response.FunctionCallArguments["content"].(string))
-				if err != nil {
-					return fmt.Errorf("failed to create spec file: %w", err)
-				}
-
-				// Show spinner while waiting for API response after creating spec file
-				stop := startSpinner(ctx, specFileMessages)
-
-				response, err = api.Chat(ctx, client, teamName, lo.ToPtr(""), &[]api.FunctionCallOutput{
-					{
-						Name:      "create_spec_file",
-						CallID:    response.FunctionCallID,
-						Arguments: response.FunctionCallArguments,
-						Output:    "Spec file created",
-					},
-				})
-				stop() // Stop the spinner
-
-				if err != nil {
-					return fmt.Errorf("failed to chat: %w", err)
-				}
-			case "create_sql_file":
-				err := createSQLFile(response.FunctionCallArguments["filename_without_extension"].(string), response.FunctionCallArguments["content"].(string))
-				if err != nil {
-					return fmt.Errorf("failed to create SQL file: %w", err)
-				}
-
-				// Show spinner while waiting for API response after creating SQL file
-				stop := startSpinner(ctx, specFileMessages)
-
-				response, err = api.Chat(ctx, client, teamName, lo.ToPtr(""), &[]api.FunctionCallOutput{
-					{
-						Name:      "create_sql_file",
-						CallID:    response.FunctionCallID,
-						Arguments: response.FunctionCallArguments,
-						Output:    "SQL file created",
-					},
-				})
-				stop() // Stop the spinner
-
-				if err != nil {
-					return fmt.Errorf("failed to chat: %w", err)
-				}
-			case "cloudquery_test":
-				// Show spinner while running the test
-				stop := startSpinner(ctx, testMessages)
-
-				testOutput := cloudqueryTest(response.FunctionCallArguments["filename_without_extension"].(string))
-				stop() // Stop the spinner
-
-				// Show spinner while waiting for API response after running test
-				stop = startSpinner(ctx, testMessages)
-
-				response, err = api.Chat(ctx, client, teamName, lo.ToPtr(""), &[]api.FunctionCallOutput{
-					{
-						Name:      "cloudquery_test",
-						CallID:    response.FunctionCallID,
-						Arguments: response.FunctionCallArguments,
-						Output:    testOutput,
-					},
-				})
-				stop() // Stop the spinner
-
-				if err != nil {
-					return fmt.Errorf("failed to chat: %w", err)
-				}
-			default:
-				return fmt.Errorf("unsupported function call: %s", *response.FunctionCall)
-			}
+		var stopReason string
+		response, unsentOutputs, stopReason, err = answerAIFunctionCalls(ctx, client, teamName, response, writer)
+		if err != nil {
+			return err
+		}
+		if stopReason != "" {
+			fmt.Printf("\nStopped: the assistant %s. Tell it how to continue, or type 'exit'.\n\n", stopReason)
+			continue
 		}
 
 		fmt.Printf("\n%s %s\n\n", aiBold.Sprint("AI:"), *response.Message)
@@ -297,12 +248,258 @@ func aiCmdInner(ctx context.Context, client *cloudquery_api.ClientWithResponses,
 	return nil
 }
 
-func createSpecFile(filenameWithoutExtension, content string) error {
-	return os.WriteFile(filenameWithoutExtension+".yaml", []byte(content), 0644)
+const (
+	maxAIRefusalsWithoutWrite = 3
+	maxAICallsPerUserMessage  = 25
+)
+
+func answerAIFunctionCalls(ctx context.Context, client *cloudquery_api.ClientWithResponses, teamName string, response *api.ChatResponse, writer *aiFileWriter) (*api.ChatResponse, []api.FunctionCallOutput, string, error) {
+	calls := 0
+	refusalsSinceLastWrite := 0
+	for response.FunctionCall != nil {
+		functionCall := *response.FunctionCall
+		result, err := runAIFunctionCall(ctx, functionCall, response.FunctionCallArguments, writer)
+		if err != nil {
+			return nil, nil, "", err
+		}
+		outputs := []api.FunctionCallOutput{
+			{
+				Name:      functionCall,
+				CallID:    response.FunctionCallID,
+				Arguments: response.FunctionCallArguments,
+				Output:    result.output,
+			},
+		}
+
+		calls++
+		switch result.outcome {
+		case aiCallRefused:
+			refusalsSinceLastWrite++
+		case aiCallWroteFile:
+			refusalsSinceLastWrite = 0
+		}
+		if stopReason := aiStopReason(calls, refusalsSinceLastWrite); stopReason != "" {
+			return response, outputs, stopReason, nil
+		}
+
+		stop := startSpinner(ctx, aiFunctionCallSpinnerMessages(functionCall))
+		response, err = api.Chat(ctx, client, teamName, lo.ToPtr(""), &outputs)
+		stop()
+		if err != nil {
+			return nil, nil, "", fmt.Errorf("failed to chat: %w", err)
+		}
+	}
+	return response, []api.FunctionCallOutput{}, "", nil
 }
 
-func createSQLFile(filenameWithoutExtension, content string) error {
-	return os.WriteFile(filenameWithoutExtension+".sql", []byte(content), 0644)
+func aiStopReason(calls, refusalsSinceLastWrite int) string {
+	switch {
+	case refusalsSinceLastWrite >= maxAIRefusalsWithoutWrite:
+		return "kept making requests that were refused or declined"
+	case calls >= maxAICallsPerUserMessage:
+		return fmt.Sprintf("made %d requests without finishing", calls)
+	default:
+		return ""
+	}
+}
+
+type aiCallOutcome int
+
+const (
+	aiCallNeutral aiCallOutcome = iota
+	aiCallRefused
+	aiCallWroteFile
+)
+
+type aiFunctionCallResult struct {
+	output  string
+	outcome aiCallOutcome
+}
+
+var errAIFunctionCallRefused = errors.New("refused")
+
+var aiFileFunctions = map[string]struct {
+	extension     string
+	label         string
+	createdOutput string
+}{
+	"create_spec_file": {extension: ".yaml", label: "spec file", createdOutput: "Spec file created"},
+	"create_sql_file":  {extension: ".sql", label: "SQL file", createdOutput: "SQL file created"},
+}
+
+func aiFunctionCallSpinnerMessages(functionCall string) []string {
+	if functionCall == "cloudquery_test" {
+		return testMessages
+	}
+	return specFileMessages
+}
+
+func runAIFunctionCall(ctx context.Context, functionCall string, arguments map[string]any, writer *aiFileWriter) (aiFunctionCallResult, error) {
+	result, err := dispatchAIFunctionCall(ctx, functionCall, arguments, writer)
+	if errors.Is(err, errAIFunctionCallRefused) {
+		aiMuted.Printf("Refused %s call: %v\n", functionCall, err)
+		return aiFunctionCallResult{
+			output:  fmt.Sprintf("The %s call was refused and nothing was changed: %v", functionCall, err),
+			outcome: aiCallRefused,
+		}, nil
+	}
+	return result, err
+}
+
+func dispatchAIFunctionCall(ctx context.Context, functionCall string, arguments map[string]any, writer *aiFileWriter) (aiFunctionCallResult, error) {
+	if functionCall == "cloudquery_test" {
+		return runAICloudqueryTest(ctx, arguments)
+	}
+	file, ok := aiFileFunctions[functionCall]
+	if !ok {
+		return aiFunctionCallResult{}, fmt.Errorf("unsupported function call: %s", functionCall)
+	}
+
+	filenameWithoutExtension, err := stringArgument(arguments, "filename_without_extension")
+	if err != nil {
+		return aiFunctionCallResult{}, err
+	}
+	content, err := stringArgument(arguments, "content")
+	if err != nil {
+		return aiFunctionCallResult{}, err
+	}
+	written, err := writer.write(filenameWithoutExtension, file.extension, content)
+	if err != nil {
+		return aiFunctionCallResult{}, fmt.Errorf("failed to create %s: %w", file.label, err)
+	}
+	if !written {
+		return aiFunctionCallResult{
+			output:  fmt.Sprintf("The user declined to write %s%s. Nothing was written.", filenameWithoutExtension, file.extension),
+			outcome: aiCallRefused,
+		}, nil
+	}
+	return aiFunctionCallResult{output: file.createdOutput, outcome: aiCallWroteFile}, nil
+}
+
+func runAICloudqueryTest(ctx context.Context, arguments map[string]any) (aiFunctionCallResult, error) {
+	filenameWithoutExtension, err := stringArgument(arguments, "filename_without_extension")
+	if err != nil {
+		return aiFunctionCallResult{}, err
+	}
+	if err := validateAIFilename(filenameWithoutExtension); err != nil {
+		return aiFunctionCallResult{}, err
+	}
+	stop := startSpinner(ctx, testMessages)
+	defer stop()
+	return aiFunctionCallResult{output: cloudqueryTest(filenameWithoutExtension), outcome: aiCallNeutral}, nil
+}
+
+func stringArgument(arguments map[string]any, key string) (string, error) {
+	value, ok := arguments[key].(string)
+	if !ok {
+		return "", fmt.Errorf("%w: argument %q is missing or not a string", errAIFunctionCallRefused, key)
+	}
+	return value, nil
+}
+
+func validateAIFilename(filenameWithoutExtension string) error {
+	if !filepath.IsLocal(filenameWithoutExtension) ||
+		filepath.Base(filenameWithoutExtension) != filenameWithoutExtension ||
+		strings.HasPrefix(filenameWithoutExtension, "-") ||
+		strings.HasPrefix(filenameWithoutExtension, ".") ||
+		strings.ContainsFunc(filenameWithoutExtension, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return fmt.Errorf("%w: file name %q must be a plain file name in the working directory", errAIFunctionCallRefused, filenameWithoutExtension)
+	}
+	return nil
+}
+
+func confirmAIWrite(scanner *bufio.Scanner, out io.Writer, name string, exists bool) (bool, error) {
+	if exists {
+		fmt.Fprintf(out, "%s already exists. Overwrite it? [y/N]: ", name)
+	} else {
+		fmt.Fprintf(out, "The AI assistant wants to create %s. Create it? [y/N]: ", name)
+	}
+	if !scanner.Scan() {
+		return false, scanner.Err()
+	}
+	answer := strings.ToLower(strings.TrimSpace(scanner.Text()))
+	return answer == "y" || answer == "yes", nil
+}
+
+type aiFileWriter struct {
+	root         *os.Root
+	confirmWrite func(name string, exists bool) (bool, error)
+	created      map[string]fs.FileInfo
+}
+
+func newAIFileWriter(root *os.Root, confirmWrite func(name string, exists bool) (bool, error)) *aiFileWriter {
+	return &aiFileWriter{root: root, confirmWrite: confirmWrite, created: map[string]fs.FileInfo{}}
+}
+
+func (w *aiFileWriter) write(filenameWithoutExtension, extension, content string) (bool, error) {
+	if err := validateAIFilename(filenameWithoutExtension); err != nil {
+		return false, err
+	}
+	name := filenameWithoutExtension + extension
+
+	info, err := w.root.Lstat(name)
+	exists := err == nil
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return false, err
+	case !info.Mode().IsRegular():
+		return false, fmt.Errorf("%w: %s exists and is not a regular file", errAIFunctionCallRefused, name)
+	}
+
+	if !w.wroteThisFile(name, info) {
+		confirmed, err := w.confirmWrite(name, exists)
+		if err != nil || !confirmed {
+			return false, err
+		}
+	}
+
+	changedWhileAsking := fmt.Errorf("%w: %s changed while waiting for the answer", errAIFunctionCallRefused, name)
+	flags := os.O_WRONLY
+	if !exists {
+		flags = os.O_WRONLY | os.O_CREATE | os.O_EXCL
+	}
+	file, err := w.root.OpenFile(name, flags, 0644)
+	if errors.Is(err, fs.ErrExist) || errors.Is(err, fs.ErrNotExist) {
+		return false, changedWhileAsking
+	}
+	if err != nil {
+		return false, err
+	}
+	if exists {
+		opened, err := file.Stat()
+		if err == nil && !os.SameFile(info, opened) {
+			err = changedWhileAsking
+		}
+		if err == nil {
+			err = file.Truncate(0)
+		}
+		if err != nil {
+			_ = file.Close()
+			return false, err
+		}
+	}
+	_, writeErr := file.WriteString(content)
+	if closeErr := file.Close(); writeErr == nil {
+		writeErr = closeErr
+	}
+	if writeErr != nil {
+		return false, writeErr
+	}
+	written, err := w.root.Lstat(name)
+	if err != nil {
+		return false, err
+	}
+	w.created[name] = written
+	return true, nil
+}
+
+func (w *aiFileWriter) wroteThisFile(name string, current fs.FileInfo) bool {
+	previous, ok := w.created[name]
+	return ok && current != nil &&
+		os.SameFile(previous, current) &&
+		previous.Size() == current.Size() &&
+		previous.ModTime().Equal(current.ModTime())
 }
 
 func cloudqueryTest(filenameWithoutExtension string) string {
