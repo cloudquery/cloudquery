@@ -232,12 +232,13 @@ func aiCmdInner(ctx context.Context, client *cloudquery_api.ClientWithResponses,
 		if err != nil {
 			return fmt.Errorf("failed to chat: %w", err)
 		}
-		response, unsentOutputs, err = answerAIFunctionCalls(ctx, client, teamName, response, writer)
+		var stopReason string
+		response, unsentOutputs, stopReason, err = answerAIFunctionCalls(ctx, client, teamName, response, writer)
 		if err != nil {
 			return err
 		}
-		if len(unsentOutputs) > 0 {
-			fmt.Printf("\nStopped: the assistant kept making requests that were refused or declined. Tell it what to do differently, or type 'exit'.\n\n")
+		if stopReason != "" {
+			fmt.Printf("\nStopped: the assistant %s. Tell it how to continue, or type 'exit'.\n\n", stopReason)
 			continue
 		}
 
@@ -247,15 +248,19 @@ func aiCmdInner(ctx context.Context, client *cloudquery_api.ClientWithResponses,
 	return nil
 }
 
-const maxAIRefusalsWithoutWrite = 3
+const (
+	maxAIRefusalsWithoutWrite = 3
+	maxAICallsPerUserMessage  = 25
+)
 
-func answerAIFunctionCalls(ctx context.Context, client *cloudquery_api.ClientWithResponses, teamName string, response *api.ChatResponse, writer *aiFileWriter) (*api.ChatResponse, []api.FunctionCallOutput, error) {
+func answerAIFunctionCalls(ctx context.Context, client *cloudquery_api.ClientWithResponses, teamName string, response *api.ChatResponse, writer *aiFileWriter) (*api.ChatResponse, []api.FunctionCallOutput, string, error) {
+	calls := 0
 	refusalsSinceLastWrite := 0
 	for response.FunctionCall != nil {
 		functionCall := *response.FunctionCall
 		result, err := runAIFunctionCall(ctx, functionCall, response.FunctionCallArguments, writer)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, "", err
 		}
 		outputs := []api.FunctionCallOutput{
 			{
@@ -266,24 +271,36 @@ func answerAIFunctionCalls(ctx context.Context, client *cloudquery_api.ClientWit
 			},
 		}
 
+		calls++
 		switch result.outcome {
 		case aiCallRefused:
 			refusalsSinceLastWrite++
 		case aiCallWroteFile:
 			refusalsSinceLastWrite = 0
 		}
-		if refusalsSinceLastWrite == maxAIRefusalsWithoutWrite {
-			return response, outputs, nil
+		if stopReason := aiStopReason(calls, refusalsSinceLastWrite); stopReason != "" {
+			return response, outputs, stopReason, nil
 		}
 
 		stop := startSpinner(ctx, aiFunctionCallSpinnerMessages(functionCall))
 		response, err = api.Chat(ctx, client, teamName, lo.ToPtr(""), &outputs)
 		stop()
 		if err != nil {
-			return nil, nil, fmt.Errorf("failed to chat: %w", err)
+			return nil, nil, "", fmt.Errorf("failed to chat: %w", err)
 		}
 	}
-	return response, []api.FunctionCallOutput{}, nil
+	return response, []api.FunctionCallOutput{}, "", nil
+}
+
+func aiStopReason(calls, refusalsSinceLastWrite int) string {
+	switch {
+	case refusalsSinceLastWrite >= maxAIRefusalsWithoutWrite:
+		return "kept making requests that were refused or declined"
+	case calls >= maxAICallsPerUserMessage:
+		return fmt.Sprintf("made %d requests without finishing", calls)
+	default:
+		return ""
+	}
 }
 
 type aiCallOutcome int
