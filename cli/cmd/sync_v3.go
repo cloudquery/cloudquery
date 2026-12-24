@@ -702,6 +702,11 @@ func syncConnectionV3(ctx context.Context, syncOptions syncV3Options) (syncErr e
 	}
 	var flushErrs []error
 	for i := range destinationsClients {
+		if destinationSpecs[i].WriteMode != specs.WriteModeOverwriteDeleteStale && destinationsSupportFlush && checkpoints == nil {
+			if err := flushingWriteClients[i].Flush(); err != nil && !errors.As(err, new(*flushFailedError)) {
+				flushErrs = append(flushErrs, fmt.Errorf("failed to flush destination %s: %w", destinationSpecs[i].Name, err))
+			}
+		}
 		if destinationSpecs[i].WriteMode == specs.WriteModeOverwriteDeleteStale {
 			// Table names might have changed due to transformers
 			updatedTablesForDeleteStale := tableNameChanger.UpdateTableNames(destinationSpecs[i].Name, tablesForDeleteStale)
@@ -734,6 +739,12 @@ func syncConnectionV3(ctx context.Context, syncOptions syncV3Options) (syncErr e
 		}
 		return ""
 	}
+	failedTablesPerDestination := make([]uint64, len(destinationsClients))
+	var failedTables uint64
+	for i, destination := range flushingWriteClients {
+		failedTablesPerDestination[i] = destination.failedTableCount()
+		failedTables += failedTablesPerDestination[i]
+	}
 	summaries := make([]syncSummary, len(destinationsClients))
 	for i := range destinationsClients {
 		m := destinationsClients[i].Metrics()
@@ -749,7 +760,7 @@ func syncConnectionV3(ctx context.Context, syncOptions syncV3Options) (syncErr e
 			SourcePath:          sourceSpec.Path,
 			SourceTables:        tableNameChanger.UpdateTableNamesSlice(destinationSpecs[i].Name, sourceTableNames),
 			CLIVersion:          Version,
-			DestinationErrors:   m.Errors,
+			DestinationErrors:   max(m.Errors, failedTablesPerDestination[i]),
 			DestinationWarnings: m.Warnings,
 			DestinationName:     destinationSpecs[i].Name,
 			DestinationVersion:  destinationSpecs[i].Version,
@@ -774,7 +785,7 @@ func syncConnectionV3(ctx context.Context, syncOptions syncV3Options) (syncErr e
 			continue
 		}
 		// Only send the summary to the destination that matches the current destination
-		if err := sendSummary(writeClients[i], destinationSpecs[i], destinationsClients[i], destinationTransformers[i], &summary, noMigrate); err != nil {
+		if err := sendSummary(writeClients[i], destinationSpecs[i], destinationTransformers[i], &summary, noMigrate); err != nil {
 			metadataDataErrors = errors.Join(metadataDataErrors, err)
 		}
 	}
@@ -831,14 +842,15 @@ func syncConnectionV3(ctx context.Context, syncOptions syncV3Options) (syncErr e
 
 	atomic.StoreInt64(&isComplete, 1)
 
+	syncErrors := sourceErrors + failedTables
 	msg := "Sync completed successfully"
-	if sourceErrors > 0 {
+	if syncErrors > 0 {
 		msg = "Sync completed with errors, see logs for details"
 	}
-	fmt.Printf("%s. Resources: %d, Errors: %d, Warnings: %d, Time: %s\n", msg, totalResources, sourceErrors, totals.Warnings, syncTimeTook.Truncate(time.Second).String())
+	fmt.Printf("%s. Resources: %d, Errors: %d, Warnings: %d, Time: %s\n", msg, totalResources, syncErrors, totals.Warnings, syncTimeTook.Truncate(time.Second).String())
 	log.Info().
 		Int64("resources", totalResources).
-		Uint64("errors", sourceErrors).
+		Uint64("errors", syncErrors).
 		Uint64("warnings", totals.Warnings).
 		Str("duration", syncTimeTook.Truncate(time.Second).String()).
 		Str("result", msg).

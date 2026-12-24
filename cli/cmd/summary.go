@@ -9,7 +9,6 @@ import (
 
 	"github.com/cloudquery/cloudquery/cli/v6/internal/specs/v0"
 	"github.com/cloudquery/cloudquery/cli/v6/internal/transformer"
-	"github.com/cloudquery/plugin-pb-go/managedplugin"
 	"github.com/cloudquery/plugin-pb-go/pb/plugin/v3"
 	"github.com/cloudquery/plugin-sdk/v4/caser"
 	"github.com/cloudquery/plugin-sdk/v4/schema"
@@ -148,7 +147,7 @@ func migrateSummaryTable(writeClient writeClient, destTransformer *transformer.R
 	return nil
 }
 
-func sendSummary(writeClient writeClient, destinationSpec specs.Destination, destinationsClient *managedplugin.Client, destinationTransformer *transformer.RecordTransformer, summary *syncSummary, noMigrate bool) error {
+func sendSummary(writeClient writeClient, destinationSpec specs.Destination, destinationTransformer *transformer.RecordTransformer, summary *syncSummary, noMigrate bool) error {
 	summaryTable, err := generateSummaryTable()
 	if err != nil {
 		return err
@@ -162,15 +161,6 @@ func sendSummary(writeClient writeClient, destinationSpec specs.Destination, des
 			return fmt.Errorf("failed to migrate sync summary table: %w", err)
 		}
 	}
-
-	// Get Information about the DestinationPlugin
-	m := destinationsClient.Metrics()
-	summary.DestinationErrors = m.Errors
-	summary.DestinationWarnings = m.Warnings
-
-	summary.DestinationName = destinationSpec.Name
-	summary.DestinationVersion = destinationSpec.Version
-	summary.DestinationPath = destinationSpec.Path
 
 	resource := schema.NewResourceData(summaryTable, nil, nil)
 	for _, col := range summaryTable.Columns {

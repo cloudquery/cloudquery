@@ -1146,6 +1146,94 @@ func TestSyncWithoutStateBackendSkipsDeleteStaleOnlyForFailedTables(t *testing.T
 	require.NotContains(t, events, "dest: delete stale items")
 }
 
+func TestSyncWithoutStateBackendReportsFailedTablesAsErrors(t *testing.T) {
+	for _, writeMode := range []specs.WriteMode{specs.WriteModeAppend, specs.WriteModeOverwrite, specs.WriteModeOverwriteDeleteStale} {
+		t.Run(writeMode.String(), func(t *testing.T) {
+			logs := captureLogs(t)
+			destination := &fakeWritePlugin{name: "dest", log: &eventLog{}, supportsFlush: true, flushFailure: "table items: unique constraint violated", failedTables: []string{"items"}}
+			opts := fakeSyncOptions(t, &fakeCheckpointSource{}, []*fakeWritePlugin{destination}, writeMode, itemsInsert(t, 1, 2))
+			opts.source.spec.BackendOptions = nil
+			opts.summaryLocation = path.Join(t.TempDir(), "summary.json")
+			require.NoError(t, syncConnectionV3(context.Background(), opts))
+
+			require.Equal(t, map[string]uint64{"dest": 1}, destinationErrorsBySummary(t, opts.summaryLocation))
+			result := loggedSyncResult(t, logs)
+			require.Equal(t, "Sync completed with errors, see logs for details", result["result"])
+			require.EqualValues(t, 1, result["errors"])
+		})
+	}
+}
+
+func TestSyncWithoutStateBackendReportsFailedTablesOfEachDestination(t *testing.T) {
+	logs := captureLogs(t)
+	failing := &fakeWritePlugin{name: "dest", log: &eventLog{}, supportsFlush: true, flushFailure: "table items: unique constraint violated", failedTables: []string{"items"}}
+	healthy := &fakeWritePlugin{name: "dest2", log: &eventLog{}, supportsFlush: true}
+	opts := fakeSyncOptions(t, &fakeCheckpointSource{}, []*fakeWritePlugin{failing, healthy}, specs.WriteModeAppend, itemsInsert(t, 1, 2))
+	opts.source.spec.BackendOptions = nil
+	opts.summaryLocation = path.Join(t.TempDir(), "summary.json")
+	require.NoError(t, syncConnectionV3(context.Background(), opts))
+
+	require.Equal(t, map[string]uint64{"dest": 1, "dest2": 0}, destinationErrorsBySummary(t, opts.summaryLocation))
+	result := loggedSyncResult(t, logs)
+	require.Equal(t, "Sync completed with errors, see logs for details", result["result"])
+	require.EqualValues(t, 1, result["errors"])
+}
+
+func TestSyncWithoutStateBackendSucceedsWhenEveryFlushSucceeds(t *testing.T) {
+	logs := captureLogs(t)
+	destination := &fakeWritePlugin{name: "dest", log: &eventLog{}, supportsFlush: true}
+	opts := fakeSyncOptions(t, &fakeCheckpointSource{}, []*fakeWritePlugin{destination}, specs.WriteModeAppend, itemsInsert(t, 1, 2))
+	opts.source.spec.BackendOptions = nil
+	require.NoError(t, syncConnectionV3(context.Background(), opts))
+
+	result := loggedSyncResult(t, logs)
+	require.Equal(t, "Sync completed successfully", result["result"])
+	require.EqualValues(t, 0, result["errors"])
+}
+
+func TestSyncWithoutStateBackendFailsWhenAFlushInAppendModeFails(t *testing.T) {
+	destination := &fakeWritePlugin{name: "dest", log: &eventLog{}, supportsFlush: true, flushErr: errors.New("connection reset")}
+	opts := fakeSyncOptions(t, &fakeCheckpointSource{}, []*fakeWritePlugin{destination}, specs.WriteModeAppend, itemsInsert(t, 1, 2))
+	opts.source.spec.BackendOptions = nil
+	require.ErrorContains(t, syncConnectionV3(context.Background(), opts), "failed to flush destination dest")
+}
+
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var logs bytes.Buffer
+	logger := zlog.Logger
+	zlog.Logger = zerolog.New(&logs)
+	t.Cleanup(func() { zlog.Logger = logger })
+	return &logs
+}
+
+func destinationErrorsBySummary(t *testing.T, summaryLocation string) map[string]uint64 {
+	t.Helper()
+	summaryBytes, err := os.ReadFile(summaryLocation)
+	require.NoError(t, err)
+	errorsByDestination := map[string]uint64{}
+	for line := range strings.Lines(string(summaryBytes)) {
+		var summary syncSummary
+		require.NoError(t, json.Unmarshal([]byte(line), &summary))
+		errorsByDestination[summary.DestinationName] = summary.DestinationErrors
+	}
+	return errorsByDestination
+}
+
+func loggedSyncResult(t *testing.T, logs *bytes.Buffer) map[string]any {
+	t.Helper()
+	var result map[string]any
+	for line := range strings.Lines(logs.String()) {
+		var entry map[string]any
+		require.NoError(t, json.Unmarshal([]byte(line), &entry))
+		if _, ok := entry["result"]; ok {
+			result = entry
+		}
+	}
+	require.NotNil(t, result, "the sync logs its result")
+	return result
+}
+
 func TestSyncWithoutStateBackendFailsWhenADestinationEndsItsStreamAfterAFailure(t *testing.T) {
 	log := &eventLog{}
 	destination := &fakeWritePlugin{name: "dest", log: log, supportsFlush: true, flushFailure: "table items: disk full", failedTables: []string{"items"}, endAfterFailure: true}
