@@ -702,6 +702,11 @@ func syncConnectionV3(ctx context.Context, syncOptions syncV3Options) (syncErr e
 	}
 	var flushErrs []error
 	for i := range destinationsClients {
+		if destinationSpecs[i].WriteMode != specs.WriteModeOverwriteDeleteStale && destinationsSupportFlush && checkpoints == nil {
+			if err := flushingWriteClients[i].Flush(); err != nil && !errors.As(err, new(*flushFailedError)) {
+				flushErrs = append(flushErrs, fmt.Errorf("failed to flush destination %s: %w", destinationSpecs[i].Name, err))
+			}
+		}
 		if destinationSpecs[i].WriteMode == specs.WriteModeOverwriteDeleteStale {
 			// Table names might have changed due to transformers
 			updatedTablesForDeleteStale := tableNameChanger.UpdateTableNames(destinationSpecs[i].Name, tablesForDeleteStale)
