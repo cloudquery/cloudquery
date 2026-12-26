@@ -5,6 +5,16 @@ All notable changes to CloudQuery will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.52.2](https://github.com/cloudquery/cloudquery/compare/cli-v6.52.1...cli-v6.52.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* Confine AI-assisted init file writes to the working directory ([#23939](https://github.com/cloudquery/cloudquery/issues/23939)) ([b7980ce](https://github.com/cloudquery/cloudquery/commit/b7980cea65df681d756b54d3afb99f59604287cb))
+* Limit function calls per message in AI-assisted init ([#23948](https://github.com/cloudquery/cloudquery/issues/23948)) ([d8ada87](https://github.com/cloudquery/cloudquery/commit/d8ada87b4701fb08f907a21a1b6658704505e7ed))
+* Report failed destination tables as sync errors ([#23942](https://github.com/cloudquery/cloudquery/issues/23942)) ([dc01183](https://github.com/cloudquery/cloudquery/commit/dc011834c14c2e1e045590c0d2a1eb6536a516d6))
+* Stop AI-assisted init after repeated refused function calls ([#23947](https://github.com/cloudquery/cloudquery/issues/23947)) ([93bd95e](https://github.com/cloudquery/cloudquery/commit/93bd95e5dfb714c8bbb411be34b94f64c9edb9c8))
+
 ## [6.52.1](https://github.com/cloudquery/cloudquery/compare/cli-v6.52.0...cli-v6.52.1) (2026-12-21)
 
 
