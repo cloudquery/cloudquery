@@ -23,8 +23,9 @@ type item struct {
 }
 
 func (i *item) Save() (map[string]bigquery.Value, string, error) {
-	// we're not doing de-dup at the moment
-	return i.Cols, bigquery.NoDedupeID, nil
+	// With an empty insert ID the BigQuery client generates one per row and reuses it when it retries the request,
+	// so BigQuery can drop rows it already stored before returning an error.
+	return i.Cols, "", nil
 }
 
 func (c *Client) Write(ctx context.Context, res <-chan message.WriteMessage) error {
