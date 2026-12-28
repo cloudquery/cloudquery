@@ -552,12 +552,25 @@ func PublishToDockerRegistry(ctx context.Context, token, distDir string, pkgJSON
 			return err
 		}
 	}
-	username, password := "cli", token
-	authConfig := registry.AuthConfig{
-		Username: username,
-		Password: password,
+
+	ref, err := reference.ParseNamed(pkgJSON.SupportedTargets[0].DockerImageTag)
+	if err != nil {
+		return fmt.Errorf("failed to parse Docker image tag: %v", err)
 	}
-	encodedAuth, err := authconfig.Encode(authConfig)
+	insecureSkipVerify := isLocalhostRegistry(reference.Domain(ref))
+
+	username, password := "cli", token
+	dockerToken, err := getDockerToken(ctx, ref, pkgJSON.Version, pkgJSON.Team, username, password, insecureSkipVerify)
+	if err != nil {
+		return fmt.Errorf("failed to get bearer token: %v", err)
+	}
+
+	encodedAuth, err := authconfig.Encode(registry.AuthConfig{
+		Username:      username,
+		Password:      password,
+		ServerAddress: reference.Domain(ref),
+		RegistryToken: dockerToken,
+	})
 	if err != nil {
 		return fmt.Errorf("failed to encode Docker auth config: %v", err)
 	}
@@ -570,19 +583,7 @@ func PublishToDockerRegistry(ctx context.Context, token, distDir string, pkgJSON
 		}
 	}
 
-	// Pushing the manifest is done by talking to the registry directly, so we need to get a bearer token
-	ref, err := reference.ParseNamed(pkgJSON.SupportedTargets[0].DockerImageTag)
-	if err != nil {
-		return fmt.Errorf("failed to parse Docker image tag: %v", err)
-	}
-
-	insecureSkipVerify := isLocalhostRegistry(reference.Domain(ref))
-
-	dockerToken, err := getDockerToken(ctx, ref, pkgJSON.Version, pkgJSON.Team, username, password, insecureSkipVerify)
-	if err != nil {
-		return fmt.Errorf("failed to get bearer token: %v", err)
-	}
-
+	// Pushing the manifest is done by talking to the registry directly with the same bearer token
 	if err := pushManifest(ctx, pkgJSON, dockerToken, insecureSkipVerify); err != nil {
 		return fmt.Errorf("failed to tag image: %v", err)
 	}

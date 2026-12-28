@@ -11,6 +11,9 @@ import (
 	"testing"
 
 	"github.com/distribution/reference"
+	"github.com/moby/moby/api/pkg/authconfig"
+	"github.com/moby/moby/api/types/registry"
+	"github.com/stretchr/testify/require"
 )
 
 func getDockerTokenWithChallenge(t *testing.T, challenge string) error {
@@ -116,4 +119,54 @@ func TestGetSpecJsonScheme(t *testing.T) {
 	if got == nil || *got != want {
 		t.Fatalf("got %v, want %q", got, want)
 	}
+}
+
+func TestPublishToDockerRegistrySendsRegistryToken(t *testing.T) {
+	var tokenRequest *http.Request
+	var registryURL string
+	registryServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/auth" {
+			tokenRequest = r
+			_, _ = w.Write([]byte(`{"token":"registry-token"}`))
+			return
+		}
+		w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer realm="%s/auth",service="registry",scope="repository:team/source-test:pull,push"`, registryURL))
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer registryServer.Close()
+	registryURL = strings.Replace(registryServer.URL, "127.0.0.1", "localhost", 1)
+
+	var pushAuth *registry.AuthConfig
+	dockerServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/images/load"):
+			_, _ = w.Write([]byte(`{"stream":"loaded"}`))
+		case strings.HasSuffix(r.URL.Path, "/push"):
+			pushAuth, _ = authconfig.Decode(r.Header.Get("X-Registry-Auth"))
+			_, _ = w.Write([]byte(`{"errorDetail":{"message":"stop after push"},"error":"stop after push"}`))
+		default:
+			w.Header().Set("Api-Version", "1.52")
+		}
+	}))
+	defer dockerServer.Close()
+	t.Setenv("DOCKER_HOST", strings.Replace(dockerServer.URL, "http://", "tcp://", 1))
+
+	distDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(distDir, "image.tar"), nil, 0o600))
+	host := strings.TrimPrefix(registryURL, "https://")
+	err := PublishToDockerRegistry(context.Background(), "api-key", distDir, PackageJSONV1{
+		Team:    "team",
+		Version: "v1.0.0",
+		SupportedTargets: []TargetBuild{
+			{OS: "linux", Arch: "amd64", Path: "image.tar", DockerImageTag: host + "/team/source-test:v1.0.0-linux-amd64"},
+		},
+	}, Opts{})
+
+	require.ErrorContains(t, err, "stop after push")
+	require.NotNil(t, tokenRequest)
+	require.Equal(t, "v1.0.0", tokenRequest.Header.Get("X-Meta-Plugin-Version"))
+	require.Equal(t, "team", tokenRequest.Header.Get("X-Meta-User-Team-Name"))
+	require.NotNil(t, pushAuth)
+	require.Equal(t, "registry-token", pushAuth.RegistryToken)
+	require.Equal(t, host, pushAuth.ServerAddress)
 }
