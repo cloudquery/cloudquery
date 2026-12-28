@@ -72,4 +72,5 @@
 | github.com/cloudquery/cloudquery/plugins/destination/duckdb/v5/client/write.go:189: | writeTMPFile | 78.6% |
 | github.com/cloudquery/cloudquery/plugins/destination/duckdb/v5/client/write.go:225: | deleteInsert | 93.3% |
 | github.com/cloudquery/cloudquery/plugins/destination/duckdb/v5/main.go:17: | main | 0.0% |
-| total: | (statements) | 81.1% |
+| github.com/cloudquery/cloudquery/plugins/destination/duckdb/v5/main.go:23: | newPlugin | 100.0% |
+| total: | (statements) | 81.2% |
