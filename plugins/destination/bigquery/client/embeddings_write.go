@@ -17,16 +17,16 @@ const (
 )
 
 func (c *ConcreteEmbeddingsClient) WriteTableBatch(ctx context.Context, name string, msgs message.WriteInserts) error {
-	if !c.hasMigrated {
-		if err := c.MigrateTables(ctx); err != nil {
-			return err
-		}
-		c.hasMigrated = true
+	tableConfig := c.findTableConfig(name)
+	if tableConfig == nil {
+		return nil
 	}
 
-	tableConfig, err := c.findTableConfig(name)
-	if err != nil {
-		return err
+	if _, ok := c.migratedTables.Load(name); !ok {
+		if err := c.migrateTable(ctx, tableConfig); err != nil {
+			return fmt.Errorf("failed to migrate embeddings table %s: %w", tableConfig.TargetTableName, err)
+		}
+		c.migratedTables.Store(name, struct{}{})
 	}
 
 	cqIDs, err := extractCqIDs(msgs)

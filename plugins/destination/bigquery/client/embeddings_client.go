@@ -2,13 +2,12 @@ package client
 
 import (
 	"context"
-	"fmt"
+	"sync"
 
 	"github.com/cloudquery/plugin-sdk/v4/message"
 )
 
 type EmbeddingsClient interface {
-	MigrateTables(ctx context.Context) error
 	WriteTableBatch(ctx context.Context, name string, msgs message.WriteInserts) error
 }
 
@@ -29,7 +28,7 @@ type ConcreteEmbeddingsClient struct {
 	client *Client
 	spec   *TextEmbeddingsSpec
 
-	hasMigrated bool
+	migratedTables sync.Map
 
 	// The id of the project where the destination BigQuery database resides.
 	ProjectID string `json:"project_id" jsonschema:"required,minLength=1"`
@@ -39,12 +38,12 @@ type ConcreteEmbeddingsClient struct {
 	DatasetID string `json:"dataset_id" jsonschema:"required,minLength=1"`
 }
 
-// findTableConfig finds the table configuration by source table name
-func (c *ConcreteEmbeddingsClient) findTableConfig(name string) (*TableConfig, error) {
+// findTableConfig returns the configuration of a source table, or nil if the table has no embeddings configured
+func (c *ConcreteEmbeddingsClient) findTableConfig(name string) *TableConfig {
 	for _, table := range c.spec.Tables {
 		if table.SourceTableName == name {
-			return &table, nil
+			return &table
 		}
 	}
-	return nil, fmt.Errorf("table configuration not found for source table: %s", name)
+	return nil
 }

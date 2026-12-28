@@ -1,10 +1,24 @@
 package client
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/bigquery"
+	"github.com/apache/arrow-go/v18/arrow"
+	"github.com/apache/arrow-go/v18/arrow/array"
+	"github.com/apache/arrow-go/v18/arrow/memory"
+	"github.com/cloudquery/plugin-sdk/v4/message"
+	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sync/errgroup"
+	"google.golang.org/api/option"
 )
 
 func newTestEmbeddingsClient() *ConcreteEmbeddingsClient {
@@ -78,4 +92,167 @@ func TestBuildEmbeddingQueryRejectsUnsafeIdentifiers(t *testing.T) {
 			require.Nil(t, parameters)
 		})
 	}
+}
+
+type fakeBigQuery struct {
+	mu             sync.Mutex
+	tables         map[string]bool
+	hiddenOnce     map[string]bool
+	creates        map[string]int
+	embeddingsJobs int
+}
+
+func (f *fakeBigQuery) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	const job = `{"jobReference":{"projectId":"project","jobId":"job"},"configuration":{"query":{}},"status":{"state":"DONE"}}`
+	w.Header().Set("Content-Type", "application/json")
+	reply := func(code int, body string) {
+		w.WriteHeader(code)
+		_, _ = w.Write([]byte(body))
+	}
+
+	switch {
+	case strings.HasSuffix(r.URL.Path, "/insertAll"):
+		reply(http.StatusOK, `{}`)
+	case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/tables/"):
+		name := path.Base(r.URL.Path)
+		f.mu.Lock()
+		exists := f.tables[name] && !f.hiddenOnce[name]
+		delete(f.hiddenOnce, name)
+		f.mu.Unlock()
+		if !exists {
+			// hold the answer so that concurrent writers all see the table as missing
+			time.Sleep(50 * time.Millisecond)
+			reply(http.StatusNotFound, `{"error":{"code":404}}`)
+			return
+		}
+		reply(http.StatusOK, `{}`)
+	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/tables"):
+		var table struct {
+			TableReference struct {
+				TableID string `json:"tableId"`
+			} `json:"tableReference"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&table); err != nil {
+			reply(http.StatusBadRequest, `{"error":{"code":400}}`)
+			return
+		}
+		name := table.TableReference.TableID
+		f.mu.Lock()
+		f.creates[name]++
+		exists := f.tables[name]
+		f.tables[name] = true
+		f.mu.Unlock()
+		if exists {
+			reply(http.StatusConflict, `{"error":{"code":409,"message":"Already Exists"}}`)
+			return
+		}
+		reply(http.StatusOK, `{}`)
+	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/jobs"):
+		f.mu.Lock()
+		f.embeddingsJobs++
+		f.mu.Unlock()
+		reply(http.StatusOK, job)
+	case strings.Contains(r.URL.Path, "/queries/"):
+		reply(http.StatusOK, `{"jobComplete":true}`)
+	case strings.Contains(r.URL.Path, "/jobs/"):
+		reply(http.StatusOK, job)
+	default:
+		reply(http.StatusNotImplemented, `{"error":{"code":501}}`)
+	}
+}
+
+func newFakeBigQueryClient(t *testing.T, existingTables ...string) (*Client, *fakeBigQuery) {
+	fake := &fakeBigQuery{tables: map[string]bool{}, hiddenOnce: map[string]bool{}, creates: map[string]int{}}
+	for _, name := range existingTables {
+		fake.tables[name] = true
+	}
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+
+	bq, err := bigquery.NewClient(t.Context(), "project", option.WithEndpoint(srv.URL), option.WithoutAuthentication())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = bq.Close() })
+
+	c := &Client{
+		logger: zerolog.Nop(),
+		client: bq,
+		spec: Spec{
+			ProjectID: "project",
+			DatasetID: "dataset",
+			TextEmbeddings: &TextEmbeddingsSpec{
+				RemoteModelName: "embedding_model",
+				Tables: []TableConfig{
+					{SourceTableName: "source_a", TargetTableName: "target_a", EmbedColumns: []string{"title"}},
+					{SourceTableName: "source_b", TargetTableName: "target_b", EmbedColumns: []string{"title"}},
+				},
+			},
+		},
+	}
+	c.spec.SetDefaults()
+	c.embeddingsClient = NewEmbeddingsClient(c, &c.spec)
+	return c, fake
+}
+
+func newTestInserts(t *testing.T) message.WriteInserts {
+	builder := array.NewRecordBuilder(memory.DefaultAllocator, arrow.NewSchema([]arrow.Field{{Name: CQIDColumn, Type: arrow.BinaryTypes.String}}, nil))
+	defer builder.Release()
+	builder.Field(0).(*array.StringBuilder).Append("id")
+	record := builder.NewRecordBatch()
+	t.Cleanup(record.Release)
+	return message.WriteInserts{{Record: record}}
+}
+
+func TestWriteTableBatchSkipsEmbeddingsForUnconfiguredTable(t *testing.T) {
+	c, fake := newFakeBigQueryClient(t)
+
+	require.NoError(t, c.WriteTableBatch(t.Context(), "unconfigured", newTestInserts(t)))
+
+	require.Empty(t, fake.creates)
+	require.Zero(t, fake.embeddingsJobs)
+}
+
+func TestWriteTableBatchCreatesEachEmbeddingsTableOnce(t *testing.T) {
+	c, fake := newFakeBigQueryClient(t, "source_a", "source_b")
+	inserts := newTestInserts(t)
+
+	var eg errgroup.Group
+	for _, name := range []string{"source_a", "source_b"} {
+		eg.Go(func() error { return c.WriteTableBatch(t.Context(), name, inserts) })
+	}
+	require.NoError(t, eg.Wait())
+	require.NoError(t, c.WriteTableBatch(t.Context(), "source_a", inserts))
+
+	require.Equal(t, map[string]int{"target_a": 1, "target_b": 1}, fake.creates)
+	require.Equal(t, 3, fake.embeddingsJobs)
+}
+
+func TestWriteTableBatchIgnoresOtherMissingSourceTables(t *testing.T) {
+	c, fake := newFakeBigQueryClient(t, "source_a")
+
+	require.NoError(t, c.WriteTableBatch(t.Context(), "source_a", newTestInserts(t)))
+
+	require.Equal(t, map[string]int{"target_a": 1}, fake.creates)
+	require.Equal(t, 1, fake.embeddingsJobs)
+}
+
+func TestWriteTableBatchAcceptsEmbeddingsTableCreatedByAnotherSync(t *testing.T) {
+	c, fake := newFakeBigQueryClient(t, "source_a", "target_a")
+	fake.hiddenOnce["target_a"] = true
+
+	require.NoError(t, c.WriteTableBatch(t.Context(), "source_a", newTestInserts(t)))
+
+	require.Equal(t, map[string]int{"target_a": 1}, fake.creates)
+	require.Equal(t, 1, fake.embeddingsJobs)
+}
+
+func TestWriteTableBatchRetriesFailedEmbeddingsMigration(t *testing.T) {
+	c, fake := newFakeBigQueryClient(t, "source_a")
+	fake.hiddenOnce["source_a"] = true
+	inserts := newTestInserts(t)
+
+	require.ErrorContains(t, c.WriteTableBatch(t.Context(), "source_a", inserts), "failed to migrate embeddings table target_a")
+	require.NoError(t, c.WriteTableBatch(t.Context(), "source_a", inserts))
+
+	require.Equal(t, map[string]int{"target_a": 1}, fake.creates)
+	require.Equal(t, 1, fake.embeddingsJobs)
 }
