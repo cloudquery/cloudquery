@@ -71,11 +71,16 @@ func (c *ConcreteEmbeddingsClient) WarnTablesWithoutRows() {
 		return
 	}
 
+	var tables []string
 	for _, table := range c.spec.Tables {
 		if _, ok := c.writtenTables.Load(table.SourceTableName); !ok {
-			c.client.logger.Warn().Str("source_table_name", table.SourceTableName).Msg("This sync wrote no rows to this table, so it generated no embeddings for it. If no other source or shard writes to it, check its name in text_embeddings.tables")
+			tables = append(tables, table.SourceTableName)
 		}
 	}
+	if len(tables) == 0 {
+		return
+	}
+	c.client.logger.Warn().Int("num_tables", len(tables)).Strs("tables", tables).Msg("This sync wrote no rows to some tables, so it generated no embeddings for them. If no other source or shard writes to them, check their names in text_embeddings.tables")
 }
 
 func (c *ConcreteEmbeddingsClient) validateQueryIdentifiers(tableConfig *TableConfig) error {

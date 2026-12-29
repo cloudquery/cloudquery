@@ -273,7 +273,7 @@ func TestCloseWarnsAboutConfiguredTablesWithoutRows(t *testing.T) {
 		t.Run(description, func(t *testing.T) {
 			c, _ := newFakeBigQueryClient(t, "source_a", "source_b")
 			var logs bytes.Buffer
-			c.logger = zerolog.New(&logs)
+			c.logger = zerolog.New(&logs).Level(zerolog.WarnLevel)
 			var err error
 			c.writer, err = batchwriter.New(c)
 			require.NoError(t, err)
@@ -283,18 +283,19 @@ func TestCloseWarnsAboutConfiguredTablesWithoutRows(t *testing.T) {
 
 			require.NoError(t, c.Close(t.Context()))
 
-			var warned []string
-			for decoder := json.NewDecoder(&logs); decoder.More(); {
-				var entry struct {
-					Level           string `json:"level"`
-					SourceTableName string `json:"source_table_name"`
-				}
-				require.NoError(t, decoder.Decode(&entry))
-				if entry.Level == zerolog.LevelWarnValue {
-					warned = append(warned, entry.SourceTableName)
-				}
+			if len(tc.warned) == 0 {
+				require.Empty(t, logs.String())
+				return
 			}
-			require.Equal(t, tc.warned, warned)
+			var entry struct {
+				Level     string   `json:"level"`
+				NumTables int      `json:"num_tables"`
+				Tables    []string `json:"tables"`
+			}
+			require.NoError(t, json.Unmarshal(logs.Bytes(), &entry), "expected a single log line")
+			require.Equal(t, zerolog.LevelWarnValue, entry.Level)
+			require.Equal(t, len(tc.warned), entry.NumTables)
+			require.Equal(t, tc.warned, entry.Tables)
 		})
 	}
 }
