@@ -101,6 +101,7 @@ type fakeBigQuery struct {
 	tables         map[string]bool
 	hiddenOnce     map[string]bool
 	creates        map[string]int
+	partitionedBy  map[string]string
 	embeddingsJobs int
 }
 
@@ -127,19 +128,37 @@ func (f *fakeBigQuery) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reply(http.StatusNotFound, `{"error":{"code":404}}`)
 			return
 		}
-		reply(http.StatusOK, `{}`)
+		reply(http.StatusOK, `{"schema":{"fields":[{"name":"_cq_id","type":"STRING"},{"name":"_cq_sync_time","type":"TIMESTAMP"},{"name":"title","type":"STRING"}]}}`)
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/tables"):
 		var table struct {
 			TableReference struct {
 				TableID string `json:"tableId"`
 			} `json:"tableReference"`
+			Schema struct {
+				Fields []struct {
+					Name string `json:"name"`
+				} `json:"fields"`
+			} `json:"schema"`
+			TimePartitioning struct {
+				Field string `json:"field"`
+			} `json:"timePartitioning"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&table); err != nil {
 			reply(http.StatusBadRequest, `{"error":{"code":400}}`)
 			return
 		}
+		partitionField := table.TimePartitioning.Field
+		hasPartitionField := partitionField == ""
+		for _, field := range table.Schema.Fields {
+			hasPartitionField = hasPartitionField || field.Name == partitionField
+		}
+		if !hasPartitionField {
+			reply(http.StatusBadRequest, `{"error":{"code":400,"message":"The field specified for partitioning cannot be found in the schema"}}`)
+			return
+		}
 		name := table.TableReference.TableID
 		f.mu.Lock()
+		f.partitionedBy[name] = partitionField
 		f.creates[name]++
 		exists := f.tables[name]
 		f.tables[name] = true
@@ -164,7 +183,7 @@ func (f *fakeBigQuery) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func newFakeBigQueryClient(t *testing.T, existingTables ...string) (*Client, *fakeBigQuery) {
-	fake := &fakeBigQuery{tables: map[string]bool{}, hiddenOnce: map[string]bool{}, creates: map[string]int{}}
+	fake := &fakeBigQuery{tables: map[string]bool{}, hiddenOnce: map[string]bool{}, creates: map[string]int{}, partitionedBy: map[string]string{}}
 	for _, name := range existingTables {
 		fake.tables[name] = true
 	}
@@ -257,6 +276,36 @@ func TestWriteTableBatchRetriesFailedEmbeddingsMigration(t *testing.T) {
 
 	require.Equal(t, map[string]int{"target_a": 1}, fake.creates)
 	require.Equal(t, 1, fake.embeddingsJobs)
+}
+
+func TestWriteTableBatchPartitionsEmbeddingsTableOnlyBySyncTimeColumn(t *testing.T) {
+	cases := map[string]struct {
+		metadataColumns []string
+		partitionedBy   string
+		warning         string
+	}{
+		"without sync time column": {metadataColumns: []string{"_cq_id"}, warning: "without time_partitioning"},
+		"with sync time column":    {metadataColumns: []string{"_cq_id", "_cq_sync_time"}, partitionedBy: "_cq_sync_time"},
+	}
+	for description, tc := range cases {
+		t.Run(description, func(t *testing.T) {
+			c, fake := newFakeBigQueryClient(t, "source_a")
+			var logs bytes.Buffer
+			c.logger = zerolog.New(&logs).Level(zerolog.WarnLevel)
+			c.spec.TimePartitioning = TimePartitioningOptionDay
+			c.spec.TextEmbeddings.Tables[0].MetadataColumns = tc.metadataColumns
+
+			require.NoError(t, c.WriteTableBatch(t.Context(), "source_a", newTestInserts(t)))
+
+			require.Equal(t, map[string]string{"target_a": tc.partitionedBy}, fake.partitionedBy)
+			require.Equal(t, 1, fake.embeddingsJobs)
+			if tc.warning == "" {
+				require.Empty(t, logs.String())
+			} else {
+				require.Contains(t, logs.String(), tc.warning)
+			}
+		})
+	}
 }
 
 func TestCloseWarnsAboutConfiguredTablesWithoutRows(t *testing.T) {

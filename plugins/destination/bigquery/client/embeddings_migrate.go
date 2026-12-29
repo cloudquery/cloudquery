@@ -20,12 +20,18 @@ func (c *ConcreteEmbeddingsClient) migrateTable(ctx context.Context, tableConfig
 		return nil
 	}
 
+	timePartitioning := c.client.timePartitioning()
+	if timePartitioning != nil && fieldsByName(schema)[timePartitioning.Field] == nil {
+		c.client.logger.Warn().Str("table", tableConfig.TargetTableName).Msgf("Creating the embeddings table without time_partitioning and time_partitioning_expiration, because %s is not in its metadata_columns", timePartitioning.Field)
+		timePartitioning = nil
+	}
+
 	tm := bigquery.TableMetadata{
 		Name:             tableConfig.TargetTableName,
 		Location:         "",
 		Description:      fmt.Sprintf("Embeddings for table %s", tableConfig.SourceTableName),
 		Schema:           schema,
-		TimePartitioning: c.client.timePartitioning(),
+		TimePartitioning: timePartitioning,
 	}
 
 	// another sync, such as a second shard, can create the table after the check above

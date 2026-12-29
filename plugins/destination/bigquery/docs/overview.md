@@ -116,6 +116,8 @@ This is the top-level spec used by the BigQuery destination plugin.
       
       Which columns to copy as-is from the source table to the target table. `_cq_id` is always included.
 
+      Add `_cq_sync_time` to apply `time_partitioning` and `time_partitioning_expiration` to the target table when it is created. Without it, the target table is not partitioned and its rows do not expire. The plugin does not add columns to an existing target table, so drop that table before you add `_cq_sync_time`.
+
   - `text_splitter` (`object`) (optional)
 
     The text splitter configuration to use for text embeddings. Currently only `recursive_text` is supported.
