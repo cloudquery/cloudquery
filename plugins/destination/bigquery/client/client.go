@@ -74,6 +74,7 @@ func (c *Client) Close(ctx context.Context) error {
 	if err := c.writer.Close(ctx); err != nil {
 		return err
 	}
+	c.embeddingsClient.WarnTablesWithoutRows()
 	return c.client.Close()
 }
 

@@ -13,6 +13,4 @@ func (*NoOpEmbeddingsClient) WriteTableBatch(ctx context.Context, name string, m
 	return nil
 }
 
-func (*NoOpEmbeddingsClient) MigrateTables(ctx context.Context) error {
-	return nil
-}
+func (*NoOpEmbeddingsClient) WarnTablesWithoutRows() {}
