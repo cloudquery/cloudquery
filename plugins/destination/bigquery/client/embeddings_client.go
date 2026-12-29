@@ -9,6 +9,7 @@ import (
 
 type EmbeddingsClient interface {
 	WriteTableBatch(ctx context.Context, name string, msgs message.WriteInserts) error
+	WarnTablesWithoutRows()
 }
 
 func NewEmbeddingsClient(cl *Client, spec *Spec) EmbeddingsClient {
@@ -29,6 +30,7 @@ type ConcreteEmbeddingsClient struct {
 	spec   *TextEmbeddingsSpec
 
 	migratedTables sync.Map
+	writtenTables  sync.Map
 
 	// The id of the project where the destination BigQuery database resides.
 	ProjectID string `json:"project_id" jsonschema:"required,minLength=1"`

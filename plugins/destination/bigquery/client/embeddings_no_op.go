@@ -12,3 +12,5 @@ type NoOpEmbeddingsClient struct {
 func (*NoOpEmbeddingsClient) WriteTableBatch(ctx context.Context, name string, msgs message.WriteInserts) error {
 	return nil
 }
+
+func (*NoOpEmbeddingsClient) WarnTablesWithoutRows() {}

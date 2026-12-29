@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"github.com/apache/arrow-go/v18/arrow/array"
 	"github.com/apache/arrow-go/v18/arrow/memory"
 	"github.com/cloudquery/plugin-sdk/v4/message"
+	"github.com/cloudquery/plugin-sdk/v4/writers/batchwriter"
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sync/errgroup"
@@ -255,4 +257,44 @@ func TestWriteTableBatchRetriesFailedEmbeddingsMigration(t *testing.T) {
 
 	require.Equal(t, map[string]int{"target_a": 1}, fake.creates)
 	require.Equal(t, 1, fake.embeddingsJobs)
+}
+
+func TestCloseWarnsAboutConfiguredTablesWithoutRows(t *testing.T) {
+	cases := map[string]struct {
+		written []string
+		warned  []string
+	}{
+		"one configured table without rows": {written: []string{"source_a"}, warned: []string{"source_b"}},
+		"only unconfigured tables written":  {written: []string{"unconfigured"}, warned: []string{"source_a", "source_b"}},
+		"all configured tables written":     {written: []string{"source_a", "source_b"}},
+		"migration without rows":            {},
+	}
+	for description, tc := range cases {
+		t.Run(description, func(t *testing.T) {
+			c, _ := newFakeBigQueryClient(t, "source_a", "source_b")
+			var logs bytes.Buffer
+			c.logger = zerolog.New(&logs)
+			var err error
+			c.writer, err = batchwriter.New(c)
+			require.NoError(t, err)
+			for _, name := range tc.written {
+				require.NoError(t, c.WriteTableBatch(t.Context(), name, newTestInserts(t)))
+			}
+
+			require.NoError(t, c.Close(t.Context()))
+
+			var warned []string
+			for decoder := json.NewDecoder(&logs); decoder.More(); {
+				var entry struct {
+					Level           string `json:"level"`
+					SourceTableName string `json:"source_table_name"`
+				}
+				require.NoError(t, decoder.Decode(&entry))
+				if entry.Level == zerolog.LevelWarnValue {
+					warned = append(warned, entry.SourceTableName)
+				}
+			}
+			require.Equal(t, tc.warned, warned)
+		})
+	}
 }

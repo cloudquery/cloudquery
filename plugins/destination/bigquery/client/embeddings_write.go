@@ -17,6 +17,8 @@ const (
 )
 
 func (c *ConcreteEmbeddingsClient) WriteTableBatch(ctx context.Context, name string, msgs message.WriteInserts) error {
+	c.writtenTables.Store(name, struct{}{})
+
 	tableConfig := c.findTableConfig(name)
 	if tableConfig == nil {
 		return nil
@@ -56,6 +58,24 @@ func (c *ConcreteEmbeddingsClient) WriteTableBatch(ctx context.Context, name str
 	}
 
 	return nil
+}
+
+func (c *ConcreteEmbeddingsClient) WarnTablesWithoutRows() {
+	wroteRows := false
+	c.writtenTables.Range(func(_, _ any) bool {
+		wroteRows = true
+		return false
+	})
+	// a migration also closes the client, without writing rows to any table
+	if !wroteRows {
+		return
+	}
+
+	for _, table := range c.spec.Tables {
+		if _, ok := c.writtenTables.Load(table.SourceTableName); !ok {
+			c.client.logger.Warn().Str("source_table_name", table.SourceTableName).Msg("This sync wrote no rows to this table, so it generated no embeddings for it. If no other source or shard writes to it, check its name in text_embeddings.tables")
+		}
+	}
 }
 
 func (c *ConcreteEmbeddingsClient) validateQueryIdentifiers(tableConfig *TableConfig) error {
