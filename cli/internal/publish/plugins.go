@@ -29,6 +29,8 @@ import (
 	"github.com/schollz/progressbar/v3"
 )
 
+const maxTokenErrorSize = 1024
+
 type PackageJSONV1 struct {
 	Team             string                    `json:"team"`
 	Name             string                    `json:"name"`
@@ -57,6 +59,7 @@ type LoadResponse struct {
 }
 
 type dockerProgressReader struct {
+	hideBar         bool
 	decoder         *json.Decoder
 	bar             *progressbar.ProgressBar
 	layerPushedByID map[string]int64
@@ -130,7 +133,7 @@ func (pr *dockerProgressReader) Read(_ []byte) (n int, err error) {
 	if progress.ErrorDetail.Message != "" {
 		return 0, fmt.Errorf("failed to push image: %s", progress.ErrorDetail.Message)
 	}
-	if progress.Status == "Pushing" {
+	if progress.Status == "Pushing" && !pr.hideBar {
 		if pr.bar == nil {
 			pr.bar = pushProgressBar(1, "Pushing")
 			_ = pr.bar.RenderBlank()
@@ -389,16 +392,8 @@ func pushImage(ctx context.Context, dockerClient *client.Client, t TargetBuild, 
 	}
 	defer out.Close()
 
-	if !progress {
-		_, err = io.Copy(io.Discard, out)
-		if err != nil {
-			return err
-		}
-		return nil
-	}
-
-	// Create a progress reader to display the download progress
 	pr := &dockerProgressReader{
+		hideBar:         !progress,
 		decoder:         json.NewDecoder(out),
 		layerPushedByID: map[string]int64{},
 	}
@@ -471,7 +466,8 @@ func getDockerToken(ctx context.Context, ref reference.Named, version, team, use
 	defer res.Body.Close()
 
 	if res.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("client: unexpected status code: %d", res.StatusCode)
+		body, _ := io.ReadAll(io.LimitReader(res.Body, maxTokenErrorSize))
+		return "", fmt.Errorf("client: unexpected status code: %d: %s", res.StatusCode, strings.TrimSpace(string(body)))
 	}
 
 	tokenResponse := map[string]string{}
@@ -552,12 +548,25 @@ func PublishToDockerRegistry(ctx context.Context, token, distDir string, pkgJSON
 			return err
 		}
 	}
-	username, password := "cli", token
-	authConfig := registry.AuthConfig{
-		Username: username,
-		Password: password,
+
+	ref, err := reference.ParseNamed(pkgJSON.SupportedTargets[0].DockerImageTag)
+	if err != nil {
+		return fmt.Errorf("failed to parse Docker image tag: %v", err)
 	}
-	encodedAuth, err := authconfig.Encode(authConfig)
+	insecureSkipVerify := isLocalhostRegistry(reference.Domain(ref))
+
+	username, password := "cli", token
+	dockerToken, err := getDockerToken(ctx, ref, pkgJSON.Version, pkgJSON.Team, username, password, insecureSkipVerify)
+	if err != nil {
+		return fmt.Errorf("failed to get bearer token: %v", err)
+	}
+
+	encodedAuth, err := authconfig.Encode(registry.AuthConfig{
+		Username:      username,
+		Password:      password,
+		ServerAddress: reference.Domain(ref),
+		RegistryToken: dockerToken,
+	})
 	if err != nil {
 		return fmt.Errorf("failed to encode Docker auth config: %v", err)
 	}
@@ -570,19 +579,7 @@ func PublishToDockerRegistry(ctx context.Context, token, distDir string, pkgJSON
 		}
 	}
 
-	// Pushing the manifest is done by talking to the registry directly, so we need to get a bearer token
-	ref, err := reference.ParseNamed(pkgJSON.SupportedTargets[0].DockerImageTag)
-	if err != nil {
-		return fmt.Errorf("failed to parse Docker image tag: %v", err)
-	}
-
-	insecureSkipVerify := isLocalhostRegistry(reference.Domain(ref))
-
-	dockerToken, err := getDockerToken(ctx, ref, pkgJSON.Version, pkgJSON.Team, username, password, insecureSkipVerify)
-	if err != nil {
-		return fmt.Errorf("failed to get bearer token: %v", err)
-	}
-
+	// Pushing the manifest is done by talking to the registry directly with the same bearer token
 	if err := pushManifest(ctx, pkgJSON, dockerToken, insecureSkipVerify); err != nil {
 		return fmt.Errorf("failed to tag image: %v", err)
 	}

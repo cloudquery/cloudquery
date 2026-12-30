@@ -17,6 +17,8 @@ import (
 const (
 	mediaTypeManifest     = "application/vnd.docker.distribution.manifest.v2+json"
 	mediaTypeManifestList = "application/vnd.docker.distribution.manifest.list.v2+json"
+	mediaTypeOCIManifest  = "application/vnd.oci.image.manifest.v1+json"
+	mediaTypeOCIIndex     = "application/vnd.oci.image.index.v1+json"
 	maxManifestSize       = 4 * 1024 * 1024
 )
 
@@ -55,7 +57,7 @@ func (c *registryClient) getManifestDescriptor(ctx context.Context, tag string) 
 	if err != nil {
 		return manifestDescriptor{}, err
 	}
-	req.Header.Set("Accept", mediaTypeManifest)
+	req.Header.Set("Accept", mediaTypeManifest+", "+mediaTypeOCIManifest)
 	res, err := c.httpClient.Do(req)
 	if err != nil {
 		return manifestDescriptor{}, err
@@ -66,7 +68,7 @@ func (c *registryClient) getManifestDescriptor(ctx context.Context, tag string) 
 	}
 	mediaType, _, _ := strings.Cut(res.Header.Get("Content-Type"), ";")
 	mediaType = strings.TrimSpace(mediaType)
-	if mediaType != mediaTypeManifest {
+	if mediaType != mediaTypeManifest && mediaType != mediaTypeOCIManifest {
 		return manifestDescriptor{}, fmt.Errorf("unexpected media type %q for manifest %q", mediaType, tag)
 	}
 	payload, err := io.ReadAll(io.LimitReader(res.Body, maxManifestSize+1))
@@ -92,7 +94,7 @@ func (c *registryClient) putManifestList(ctx context.Context, tag string, list m
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("Content-Type", mediaTypeManifestList)
+	req.Header.Set("Content-Type", list.MediaType)
 	res, err := c.httpClient.Do(req)
 	if err != nil {
 		return "", err
@@ -110,6 +112,7 @@ func getManifestList(ctx context.Context, registry *registryClient, pkgJSON Pack
 		return manifestList{}, err
 	}
 
+	listMediaType := mediaTypeManifestList
 	descriptors := make([]manifestDescriptor, 0, len(namedTags))
 	for i, namedTag := range namedTags {
 		buildTarget := pkgJSON.SupportedTargets[i]
@@ -117,10 +120,13 @@ func getManifestList(ctx context.Context, registry *registryClient, pkgJSON Pack
 		if err != nil {
 			return manifestList{}, fmt.Errorf("failed to create Docker manifest: %w", err)
 		}
+		if descriptor.MediaType == mediaTypeOCIManifest {
+			listMediaType = mediaTypeOCIIndex
+		}
 		descriptor.Platform = manifestPlatform{OS: buildTarget.OS, Architecture: buildTarget.Arch}
 		descriptors = append(descriptors, descriptor)
 	}
-	return manifestList{SchemaVersion: 2, MediaType: mediaTypeManifestList, Manifests: descriptors}, nil
+	return manifestList{SchemaVersion: 2, MediaType: listMediaType, Manifests: descriptors}, nil
 }
 
 func pushManifest(ctx context.Context, pkgJSON PackageJSONV1, dockerToken string, insecureSkipVerify bool) error {

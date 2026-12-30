@@ -35,6 +35,21 @@ func TestParseBearerChallengeErrors(t *testing.T) {
 }
 
 func TestPushManifest(t *testing.T) {
+	for name, tc := range map[string]struct {
+		manifestType string
+		listType     string
+	}{
+		"docker": {mediaTypeManifest, mediaTypeManifestList},
+		"oci":    {mediaTypeOCIManifest, mediaTypeOCIIndex},
+	} {
+		t.Run(name, func(t *testing.T) {
+			testPushManifest(t, tc.manifestType, tc.listType)
+		})
+	}
+}
+
+func testPushManifest(t *testing.T, manifestType, listType string) {
+	t.Helper()
 	manifests := map[string][]byte{
 		"1.0.0-linux-amd64": []byte(`{"schemaVersion":2,"layers":["amd64"]}`),
 		"1.0.0-linux-arm64": []byte(`{"schemaVersion":2,"layers":["arm64"]}`),
@@ -45,14 +60,14 @@ func TestPushManifest(t *testing.T) {
 		tag := strings.TrimPrefix(r.URL.Path, "/v2/team/plugin/manifests/")
 		switch r.Method {
 		case http.MethodGet:
-			require.Equal(t, mediaTypeManifest, r.Header.Get("Accept"))
+			require.Contains(t, r.Header.Get("Accept"), manifestType)
 			payload := manifests[tag]
-			w.Header().Set("Content-Type", mediaTypeManifest)
+			w.Header().Set("Content-Type", manifestType)
 			w.Header().Set("Docker-Content-Digest", digest.FromBytes(payload).String())
 			_, _ = w.Write(payload)
 		case http.MethodPut:
 			require.Equal(t, "1.0.0", tag)
-			require.Equal(t, mediaTypeManifestList, r.Header.Get("Content-Type"))
+			require.Equal(t, listType, r.Header.Get("Content-Type"))
 			body, err := io.ReadAll(r.Body)
 			require.NoError(t, err)
 			require.NoError(t, json.Unmarshal(body, &pushed))
@@ -73,16 +88,16 @@ func TestPushManifest(t *testing.T) {
 	require.NoError(t, pushManifest(context.Background(), pkgJSON, "token", true))
 	require.Equal(t, manifestList{
 		SchemaVersion: 2,
-		MediaType:     mediaTypeManifestList,
+		MediaType:     listType,
 		Manifests: []manifestDescriptor{
 			{
-				MediaType: mediaTypeManifest,
+				MediaType: manifestType,
 				Size:      int64(len(manifests["1.0.0-linux-amd64"])),
 				Digest:    digest.FromBytes(manifests["1.0.0-linux-amd64"]),
 				Platform:  manifestPlatform{OS: "linux", Architecture: "amd64"},
 			},
 			{
-				MediaType: mediaTypeManifest,
+				MediaType: manifestType,
 				Size:      int64(len(manifests["1.0.0-linux-arm64"])),
 				Digest:    digest.FromBytes(manifests["1.0.0-linux-arm64"]),
 				Platform:  manifestPlatform{OS: "linux", Architecture: "arm64"},
