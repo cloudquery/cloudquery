@@ -122,6 +122,18 @@ func TestGetSpecJsonScheme(t *testing.T) {
 }
 
 func TestPublishToDockerRegistrySendsRegistryToken(t *testing.T) {
+	for name, opts := range map[string]Opts{
+		"with progress":    {},
+		"without progress": {NoProgress: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			testPublishToDockerRegistrySendsRegistryToken(t, opts)
+		})
+	}
+}
+
+func testPublishToDockerRegistrySendsRegistryToken(t *testing.T, opts Opts) {
+	t.Helper()
 	var tokenRequest *http.Request
 	var registryURL string
 	registryServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -160,7 +172,7 @@ func TestPublishToDockerRegistrySendsRegistryToken(t *testing.T) {
 		SupportedTargets: []TargetBuild{
 			{OS: "linux", Arch: "amd64", Path: "image.tar", DockerImageTag: host + "/team/source-test:v1.0.0-linux-amd64"},
 		},
-	}, Opts{})
+	}, opts)
 
 	require.ErrorContains(t, err, "stop after push")
 	require.NotNil(t, tokenRequest)
@@ -169,4 +181,25 @@ func TestPublishToDockerRegistrySendsRegistryToken(t *testing.T) {
 	require.NotNil(t, pushAuth)
 	require.Equal(t, "registry-token", pushAuth.RegistryToken)
 	require.Equal(t, host, pushAuth.ServerAddress)
+}
+
+func TestGetDockerTokenIncludesResponseBodyInError(t *testing.T) {
+	var ts *httptest.Server
+	ts = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/auth" {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = w.Write([]byte(`{"details":"Overwriting a non-draft plugin version is not allowed"}`))
+			return
+		}
+		w.Header().Set("WWW-Authenticate", fmt.Sprintf(`Bearer realm="%s/auth",service="registry",scope="repository:team/source-test:pull,push"`, ts.URL))
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer ts.Close()
+
+	ref, err := reference.ParseNormalizedNamed(strings.TrimPrefix(ts.URL, "https://") + "/team/source-test")
+	require.NoError(t, err)
+
+	_, err = getDockerToken(context.Background(), ref, "v1.0.0", "team", "cli", "api-key", true)
+	require.ErrorContains(t, err, "422")
+	require.ErrorContains(t, err, "Overwriting a non-draft plugin version is not allowed")
 }
