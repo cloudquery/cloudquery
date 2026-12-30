@@ -17,16 +17,18 @@ const (
 )
 
 func (c *ConcreteEmbeddingsClient) WriteTableBatch(ctx context.Context, name string, msgs message.WriteInserts) error {
-	if !c.hasMigrated {
-		if err := c.MigrateTables(ctx); err != nil {
-			return err
-		}
-		c.hasMigrated = true
+	c.writtenTables.Store(name, struct{}{})
+
+	tableConfig := c.findTableConfig(name)
+	if tableConfig == nil {
+		return nil
 	}
 
-	tableConfig, err := c.findTableConfig(name)
-	if err != nil {
-		return err
+	if _, ok := c.migratedTables.Load(name); !ok {
+		if err := c.migrateTable(ctx, tableConfig); err != nil {
+			return fmt.Errorf("failed to migrate embeddings table %s: %w", tableConfig.TargetTableName, err)
+		}
+		c.migratedTables.Store(name, struct{}{})
 	}
 
 	cqIDs, err := extractCqIDs(msgs)
@@ -56,6 +58,29 @@ func (c *ConcreteEmbeddingsClient) WriteTableBatch(ctx context.Context, name str
 	}
 
 	return nil
+}
+
+func (c *ConcreteEmbeddingsClient) WarnTablesWithoutRows() {
+	wroteRows := false
+	c.writtenTables.Range(func(_, _ any) bool {
+		wroteRows = true
+		return false
+	})
+	// a migration also closes the client, without writing rows to any table
+	if !wroteRows {
+		return
+	}
+
+	var tables []string
+	for _, table := range c.spec.Tables {
+		if _, ok := c.writtenTables.Load(table.SourceTableName); !ok {
+			tables = append(tables, table.SourceTableName)
+		}
+	}
+	if len(tables) == 0 {
+		return
+	}
+	c.client.logger.Warn().Int("num_tables", len(tables)).Strs("tables", tables).Msg("This sync wrote no rows to some tables, so it generated no embeddings for them. If no other source or shard writes to them, check their names in text_embeddings.tables")
 }
 
 func (c *ConcreteEmbeddingsClient) validateQueryIdentifiers(tableConfig *TableConfig) error {
