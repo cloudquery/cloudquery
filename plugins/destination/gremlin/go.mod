@@ -9,7 +9,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/config v1.34.2
 	github.com/cenkalti/backoff/v7 v7.0.3
 	github.com/cloudquery/codegen v0.4.1
-	github.com/cloudquery/plugin-sdk/v4 v4.100.3
+	github.com/cloudquery/plugin-sdk/v4 v4.100.4
 	github.com/goccy/go-json v0.12.0
 	github.com/invopop/jsonschema v0.14.0
 	github.com/pb33f/ordered-map/v2 v2.3.2
@@ -27,8 +27,8 @@ require (
 	github.com/aws/aws-sdk-go-v2/internal/v4a v1.5.19 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.31 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.19 // indirect
-	github.com/aws/aws-sdk-go-v2/service/licensemanager v1.48.8 // indirect
-	github.com/aws/aws-sdk-go-v2/service/marketplacemetering v1.47.3 // indirect
+	github.com/aws/aws-sdk-go-v2/service/licensemanager v1.50.2 // indirect
+	github.com/aws/aws-sdk-go-v2/service/marketplacemetering v1.49.2 // indirect
 	github.com/aws/aws-sdk-go-v2/service/signin v1.16.2 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sso v1.41.2 // indirect
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.46.2 // indirect
@@ -87,7 +87,7 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20261202194610-22e8acf14972 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261202194610-22e8acf14972 // indirect
-	google.golang.org/grpc v1.85.0 // indirect
+	google.golang.org/grpc v1.86.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 
