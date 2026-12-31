@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	github.com/apache/arrow-go/v18 v18.9.0
 	github.com/cloudquery/plugin-pb-go v1.29.2
-	github.com/cloudquery/plugin-sdk/v4 v4.100.3
+	github.com/cloudquery/plugin-sdk/v4 v4.100.4
 	github.com/rs/zerolog v1.35.1
 )
 

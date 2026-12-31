@@ -29,10 +29,10 @@ github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.31 h1:N7DGOw
 github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.13.31/go.mod h1:2ZxgJ1HqSWB4X12KmW0aq7hySBYy6T6gJJD5FTBvTFI=
 github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.19 h1:+pAMqlvn01vzCVdH7g9vDs25lDdyBGHMSOfXjyQ8LCE=
 github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.14.19/go.mod h1:POkO2BzXkgOkN5PZpsxwx49C1ivEZIVZvbUvAIPXhGo=
-github.com/aws/aws-sdk-go-v2/service/licensemanager v1.48.8 h1:ixoevWccAilF0uQavxBplzzIKmLvLLugIv8gCtRkSS0=
-github.com/aws/aws-sdk-go-v2/service/licensemanager v1.48.8/go.mod h1:HAJj2vNz2fL9SLj6++iEJKS3n8OTaAb147Skv3LAPDc=
-github.com/aws/aws-sdk-go-v2/service/marketplacemetering v1.47.3 h1:VOjBi51XyOl/ieZN8OrQSQX6BwECG1GkP9N1WVjxUmI=
-github.com/aws/aws-sdk-go-v2/service/marketplacemetering v1.47.3/go.mod h1:D/jIPiKBLHargKu0d/6UXAZdb53toLWNg/LdVj/DXps=
+github.com/aws/aws-sdk-go-v2/service/licensemanager v1.50.2 h1:Rl0cMlwplOF2J+b2e+SxlTaaRnNd677oycwf7LhKU6o=
+github.com/aws/aws-sdk-go-v2/service/licensemanager v1.50.2/go.mod h1:RRztPrQyOfYqBqyrce6vfXGxCjiBJwIeUDx+jYbh1ZY=
+github.com/aws/aws-sdk-go-v2/service/marketplacemetering v1.49.2 h1:cpjVk/SrnhUXSB2hiKk5wcwnPiXS+lBoFFItRavsqrQ=
+github.com/aws/aws-sdk-go-v2/service/marketplacemetering v1.49.2/go.mod h1:/3vD6qYVrjjuH1ZSVKaIEuH1kue2XpOYp+cvYkkl9I8=
 github.com/aws/aws-sdk-go-v2/service/signin v1.16.2 h1:MG3WCNKQcQtY36lc/gNTcqjzRcMoa/7y65X2BRaXF6Q=
 github.com/aws/aws-sdk-go-v2/service/signin v1.16.2/go.mod h1:3CUixXnp9Szg2HSciAwUloTEc1Pj/1F8AgEFuEddAOA=
 github.com/aws/aws-sdk-go-v2/service/sso v1.41.2 h1:V1fh0HRIej5ulGTjWQYk2uCBr6zFWSnrTfQ/LOSP6jc=
@@ -62,8 +62,8 @@ github.com/cloudquery/jsonschema v0.0.0-20261126170215-3835a01020fb h1:ddKBuPbgz
 github.com/cloudquery/jsonschema v0.0.0-20261126170215-3835a01020fb/go.mod h1:KMcD1TlufeD5r5DmbYvYWs+cyULzIVuKkd7jpoKWVjk=
 github.com/cloudquery/plugin-pb-go v1.29.2 h1:CNJOxvjOxFBjPhhCW6qfTBDJiWTMWvl+RrTBYkR5snY=
 github.com/cloudquery/plugin-pb-go v1.29.2/go.mod h1:d/3et65wABrSIiVcX5yeAiYW0h5IOhWWL39z1X1G96E=
-github.com/cloudquery/plugin-sdk/v4 v4.100.3 h1:fVv6GMNkkAbri8gAeWveR7a8ExcInPcEf+hjlZeohbo=
-github.com/cloudquery/plugin-sdk/v4 v4.100.3/go.mod h1:sPJvvpL65MFIs2mbDZ7pqP1lAKZ6qjMt7bHjuRN8YPM=
+github.com/cloudquery/plugin-sdk/v4 v4.100.4 h1:hhln7sSWZSTu89nk6srzY/nfzkcruPCgBxPHtlhygaY=
+github.com/cloudquery/plugin-sdk/v4 v4.100.4/go.mod h1:+NScjSeGYmIXfXoOSx8YLWSh1+uRgnMf0AsMKPtMnhE=
 github.com/cpuguy83/go-md2man/v2 v2.0.6/go.mod h1:oOW0eioCTA6cOiMLiUPZOpcVxMig6NIQQ7OS05n1F4g=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
@@ -251,8 +251,8 @@ google.golang.org/genproto/googleapis/api v0.0.0-20261202194610-22e8acf14972 h1:
 google.golang.org/genproto/googleapis/api v0.0.0-20261202194610-22e8acf14972/go.mod h1:T2EZt+uhefg9Jhmovc6NLhtwf6cJnFAk1UDcWG5zS9k=
 google.golang.org/genproto/googleapis/rpc v0.0.0-20261202194610-22e8acf14972 h1:+HvG6t+1Owr+0YLuHo6vnpgP1MvAqlpovMQ2QIMKNsg=
 google.golang.org/genproto/googleapis/rpc v0.0.0-20261202194610-22e8acf14972/go.mod h1:OaIUM3+LpYcK2GXM4FTmhWoIq371Owdr+Cc7/BsYHHc=
-google.golang.org/grpc v1.85.0 h1:BPBCfuVRQ1qvBhKDOq9uvQllMvO59rKsYhXpp7Dd8vw=
-google.golang.org/grpc v1.85.0/go.mod h1:0rQrOD58yjal/0EaVbGBANindixsCZNQPDV3VKtaKuQ=
+google.golang.org/grpc v1.86.0 h1:6fjQ2dP70r1tBE0hu+9JwTqJQFM4DtwWP/nh21yt97k=
+google.golang.org/grpc v1.86.0/go.mod h1:f7bX1I6BdLwkqJASE3AYJxCO7OojoaPuneadNRZujxg=
 google.golang.org/protobuf v1.36.12 h1:pJOKDDOyeXErUroCihFAd5LQuwXBSpVnKGrj5o/fwxc=
 google.golang.org/protobuf v1.36.12/go.mod h1:HTf+CrKn2C3g5S8VImy6tdcUvCska2kB7j23XfzDpco=
 gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405/go.mod h1:Co6ibVJAznAaIkqp8huTwlJQCZ016jof/cbN4VW5Yz0=
