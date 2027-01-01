@@ -7,7 +7,7 @@ require (
 	github.com/cloudquery/codegen v0.4.1
 	github.com/cloudquery/plugin-sdk/v4 v4.100.4
 	github.com/rs/zerolog v1.35.1
-	golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4
+	golang.org/x/exp v0.0.0-20261221221335-b60be12c2001
 )
 
 require (

@@ -17,7 +17,7 @@ require (
 	github.com/samber/slog-zerolog/v2 v2.9.2
 	github.com/shopspring/decimal v1.6.0
 	github.com/stretchr/testify v1.12.1
-	golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4
+	golang.org/x/exp v0.0.0-20261221221335-b60be12c2001
 	golang.org/x/sync v0.25.0
 )
 
