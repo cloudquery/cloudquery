@@ -2,7 +2,7 @@ FROM node:26.15.1-slim AS builder
 
 WORKDIR /app
 
-RUN npm install --global corepack@0.36.0 && corepack enable
+RUN npm install --global corepack@0.37.0 && corepack enable
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 
@@ -16,7 +16,7 @@ FROM node:26.15.1-slim AS final
 
 WORKDIR /app
 
-RUN npm install --global corepack@0.36.0 && corepack enable
+RUN npm install --global corepack@0.37.0 && corepack enable
 
 COPY --from=builder ./app/dist ./dist
 
