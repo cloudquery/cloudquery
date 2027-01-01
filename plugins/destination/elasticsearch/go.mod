@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/apache/arrow-go/v18 v18.9.0
-	github.com/cenkalti/backoff/v7 v7.0.3
+	github.com/cenkalti/backoff/v7 v7.1.1
 	github.com/cloudquery/codegen v0.4.1
 	github.com/cloudquery/plugin-sdk/v4 v4.100.4
 	github.com/elastic/elastic-transport-go/v8 v8.11.0
