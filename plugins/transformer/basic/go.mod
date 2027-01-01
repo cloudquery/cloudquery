@@ -7,8 +7,8 @@ require (
 	github.com/cloudquery/plugin-sdk/v4 v4.100.4
 	github.com/rs/zerolog v1.35.1
 	github.com/stretchr/testify v1.12.1
-	github.com/tidwall/gjson v1.20.6
-	github.com/tidwall/pretty v1.3.1
+	github.com/tidwall/gjson v1.22.1
+	github.com/tidwall/pretty v1.3.2
 	github.com/tidwall/sjson v1.2.13
 )
 
@@ -63,7 +63,7 @@ require (
 	github.com/spf13/pflag v1.0.9 // indirect
 	github.com/stoewer/go-strcase v1.3.1 // indirect
 	github.com/thoas/go-funk v0.9.3 // indirect
-	github.com/tidwall/match v1.1.1 // indirect
+	github.com/tidwall/match v1.2.2 // indirect
 	github.com/zeebo/xxh3 v1.1.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/otel v1.48.0 // indirect
