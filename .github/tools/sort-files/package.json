@@ -2,7 +2,7 @@
   "name": "sort-files",
   "private": true,
   "dependencies": {
-    "json-sort-cli": "4.3.1",
+    "json-sort-cli": "5.0.0",
     "yaml-sort": "4.0.0"
   }
 }
