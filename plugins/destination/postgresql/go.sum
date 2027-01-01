@@ -75,8 +75,8 @@ github.com/cloudquery/plugin-pb-go v1.29.2/go.mod h1:d/3et65wABrSIiVcX5yeAiYW0h5
 github.com/cloudquery/plugin-sdk/v4 v4.100.4 h1:hhln7sSWZSTu89nk6srzY/nfzkcruPCgBxPHtlhygaY=
 github.com/cloudquery/plugin-sdk/v4 v4.100.4/go.mod h1:+NScjSeGYmIXfXoOSx8YLWSh1+uRgnMf0AsMKPtMnhE=
 github.com/cpuguy83/go-md2man/v2 v2.0.6/go.mod h1:oOW0eioCTA6cOiMLiUPZOpcVxMig6NIQQ7OS05n1F4g=
-github.com/databricks/databricks-sdk-go v0.202.0 h1:5+lPRISQy0y/XCyg9qLUoTQgkENkV9yDOr/IwOeaVjc=
-github.com/databricks/databricks-sdk-go v0.202.0/go.mod h1:udBw6nxkaqa0fgPQ7ZW1kGFkltQncYx+qFJeVFmxtz8=
+github.com/databricks/databricks-sdk-go v0.216.0 h1:SvVe3g0h3qn5ljBLupQXpjPI5RF0u8JA2faq/k7xcYc=
+github.com/databricks/databricks-sdk-go v0.216.0/go.mod h1:hoYAaIva/Z1Nj5APOsf9UcQaWVRupM9J2hB0EDfRfFo=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc h1:U9qPSI2PIWSS1VwoXQT9A3Wy9MM3WgvqSxFWenqJduM=
