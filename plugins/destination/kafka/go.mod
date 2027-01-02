@@ -1,6 +1,6 @@
 module github.com/cloudquery/cloudquery/plugins/destination/kafka/v5
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/IBM/sarama v1.62.0
