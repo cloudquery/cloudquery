@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.42](https://github.com/cloudquery/cloudquery/compare/plugins-transformer-test-v1.1.41...plugins-transformer-test-v1.1.42) (2027-01-02)
+
+
+### Bug Fixes
+
+* **deps:** Update module github.com/cloudquery/plugin-sdk/v4 to v4.100.4 ([#23983](https://github.com/cloudquery/cloudquery/issues/23983)) ([4e38607](https://github.com/cloudquery/cloudquery/commit/4e38607af3ab59dd14676258f308b614bafe3b5a))
+
 ## [1.1.41](https://github.com/cloudquery/cloudquery/compare/plugins-transformer-test-v1.1.40...plugins-transformer-test-v1.1.41) (2026-12-31)
 
 
