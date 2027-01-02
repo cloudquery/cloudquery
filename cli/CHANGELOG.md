@@ -5,6 +5,23 @@ All notable changes to CloudQuery will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.52.3](https://github.com/cloudquery/cloudquery/compare/cli-v6.52.2...cli-v6.52.3) (2027-01-02)
+
+
+### Bug Fixes
+
+* **deps:** Update golang.org/x/exp digest to b60be12 ([#23990](https://github.com/cloudquery/cloudquery/issues/23990)) ([ef669d1](https://github.com/cloudquery/cloudquery/commit/ef669d19271fd4a8d7276b71b30b29293212b2f6))
+* **deps:** Update module github.com/cenkalti/backoff/v7 to v7.1.1 ([#24008](https://github.com/cloudquery/cloudquery/issues/24008)) ([0eae3a3](https://github.com/cloudquery/cloudquery/commit/0eae3a308f1a6be49476e404a542c3675ef91057))
+* **deps:** Update module github.com/cloudquery/plugin-sdk/v4 to v4.100.4 ([#23983](https://github.com/cloudquery/cloudquery/issues/23983)) ([4e38607](https://github.com/cloudquery/cloudquery/commit/4e38607af3ab59dd14676258f308b614bafe3b5a))
+* **deps:** Update module github.com/getsentry/sentry-go to v0.50.1 ([#23994](https://github.com/cloudquery/cloudquery/issues/23994)) ([7419d86](https://github.com/cloudquery/cloudquery/commit/7419d86f5706ccbf14d6052bd0309eaf9b67d389))
+* **deps:** Update module github.com/jedib0t/go-pretty/v6 to v6.10.0 ([#24013](https://github.com/cloudquery/cloudquery/issues/24013)) ([cfa4feb](https://github.com/cloudquery/cloudquery/commit/cfa4feba8af4bebc3d45d2326f4aa1430e3b596a))
+* **deps:** Update module github.com/moby/moby/client to v0.6.4 ([#23997](https://github.com/cloudquery/cloudquery/issues/23997)) ([d8d014e](https://github.com/cloudquery/cloudquery/commit/d8d014ee8f08791e46bc933a5e395c1128263285))
+* **deps:** Update module github.com/rudderlabs/analytics-go/v4 to v4.5.2 ([#23998](https://github.com/cloudquery/cloudquery/issues/23998)) ([0ae7fc8](https://github.com/cloudquery/cloudquery/commit/0ae7fc815acb66ac5a7c06f3fcb9b2caa1d45c9b))
+* **deps:** Update module github.com/yuin/goldmark/v2 to v2.2.1 ([#24016](https://github.com/cloudquery/cloudquery/issues/24016)) ([f2c7980](https://github.com/cloudquery/cloudquery/commit/f2c7980c97682cff3536fea4d48f52ac133d3f0b))
+* **deps:** Update module golang.org/x/net to v0.65.0 ([#24018](https://github.com/cloudquery/cloudquery/issues/24018)) ([d165324](https://github.com/cloudquery/cloudquery/commit/d16532435c77e0b961ce5670d128a9ad0689f324))
+* **deps:** Update module golang.org/x/term to v0.49.0 ([#24019](https://github.com/cloudquery/cloudquery/issues/24019)) ([0196fe1](https://github.com/cloudquery/cloudquery/commit/0196fe13ece6a27b35f178dfc3754ce305fd5618))
+* **deps:** Update opentelemetry-collector monorepo to v1.73.0 ([#24020](https://github.com/cloudquery/cloudquery/issues/24020)) ([839eafd](https://github.com/cloudquery/cloudquery/commit/839eafd8cc52525599b72af58806fce9ce726e85))
+
 ## [6.52.2](https://github.com/cloudquery/cloudquery/compare/cli-v6.52.1...cli-v6.52.2) (2026-12-30)
 
 
