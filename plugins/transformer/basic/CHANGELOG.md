@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.0.1](https://github.com/cloudquery/cloudquery/compare/plugins-transformer-basic-v3.0.0...plugins-transformer-basic-v3.0.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **deps:** Update go module directive to v1.27.4 ([#23892](https://github.com/cloudquery/cloudquery/issues/23892)) ([cdd644f](https://github.com/cloudquery/cloudquery/commit/cdd644f132b06112819ac568913607bc1c779011))
+* **deps:** Update module github.com/cloudquery/plugin-sdk/v4 to v4.100.3 ([#23913](https://github.com/cloudquery/cloudquery/issues/23913)) ([28af077](https://github.com/cloudquery/cloudquery/commit/28af077c03e47a776562c90876390deac2f5b56e))
+* **deps:** Update module github.com/cloudquery/plugin-sdk/v4 to v4.100.4 ([#23983](https://github.com/cloudquery/cloudquery/issues/23983)) ([4e38607](https://github.com/cloudquery/cloudquery/commit/4e38607af3ab59dd14676258f308b614bafe3b5a))
+* **deps:** Update module github.com/tidwall/gjson to v1.22.1 ([#24014](https://github.com/cloudquery/cloudquery/issues/24014)) ([7c7f164](https://github.com/cloudquery/cloudquery/commit/7c7f164f2032fa7a7eb1305a436cf36ef5d8ead8))
+* **deps:** Update module github.com/tidwall/pretty to v1.4.0 ([#24015](https://github.com/cloudquery/cloudquery/issues/24015)) ([d179887](https://github.com/cloudquery/cloudquery/commit/d179887849c6c0f2f1da911b3ace685389588355))
+* **deps:** Update module github.com/tidwall/sjson to v1.2.13 ([#24000](https://github.com/cloudquery/cloudquery/issues/24000)) ([8e92dd1](https://github.com/cloudquery/cloudquery/commit/8e92dd170c4602ec97f662cc3cb3c4a954ff880e))
+
 ## [3.0.0](https://github.com/cloudquery/cloudquery/compare/plugins-transformer-basic-v2.7.1...plugins-transformer-basic-v3.0.0) (2026-12-02)
 
 
