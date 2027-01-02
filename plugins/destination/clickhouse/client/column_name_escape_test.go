@@ -109,6 +109,44 @@ func TestWriteColumnNamesWithParentheses(t *testing.T) {
 	require.Equal(t, []string{"first|ab|xy"}, readRows(t, p, table))
 }
 
+func TestWriteAndRemigrateNestedFieldWithBacktickAndBackslash(t *testing.T) {
+	ctx := context.Background()
+	p := initPlugin(t)
+	nestedType := arrow.StructOf(
+		arrow.Field{Name: "key`tick", Type: arrow.BinaryTypes.String},
+		arrow.Field{Name: `key\slash`, Type: arrow.BinaryTypes.String},
+		arrow.Field{Name: "key\\`both", Type: arrow.BinaryTypes.String},
+	)
+	table := &schema.Table{
+		Name: fmt.Sprintf("cq_test_nested_escape_%d", time.Now().UnixNano()),
+		Columns: schema.ColumnList{
+			{Name: "_cq_id", Type: arrow.BinaryTypes.String, NotNull: true, PrimaryKey: true},
+			{Name: "nested", Type: nestedType},
+		},
+	}
+
+	builder := array.NewRecordBuilder(memory.DefaultAllocator, table.ToArrowSchema())
+	defer builder.Release()
+	builder.Field(0).(*array.StringBuilder).Append("first")
+	sb := builder.Field(1).(*array.StructBuilder)
+	sb.Append(true)
+	sb.FieldBuilder(0).(*array.StringBuilder).Append("v1")
+	sb.FieldBuilder(1).(*array.StringBuilder).Append("v2")
+	sb.FieldBuilder(2).(*array.StringBuilder).Append("v3")
+	rec := builder.NewRecordBatch()
+	defer rec.Release()
+
+	require.NoError(t, p.WriteAll(ctx, []message.WriteMessage{
+		&message.WriteMigrateTable{Table: table},
+		&message.WriteInsert{Record: rec},
+	}))
+
+	// Subsequent migration must not report a false type change.
+	require.NoError(t, p.WriteAll(ctx, []message.WriteMessage{
+		&message.WriteMigrateTable{Table: table},
+	}))
+}
+
 func readRows(t *testing.T, p *plugin.Plugin, table *schema.Table) []string {
 	t.Helper()
 	read := make(chan arrow.RecordBatch)
