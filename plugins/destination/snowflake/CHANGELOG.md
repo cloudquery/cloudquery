@@ -1,5 +1,13 @@
 # Changelog
 
+## [5.5.3](https://github.com/cloudquery/cloudquery/compare/plugins-destination-snowflake-v5.5.2...plugins-destination-snowflake-v5.5.3) (2027-01-02)
+
+
+### Bug Fixes
+
+* **deps:** Update module github.com/cloudquery/plugin-sdk/v4 to v4.100.4 ([#23983](https://github.com/cloudquery/cloudquery/issues/23983)) ([4e38607](https://github.com/cloudquery/cloudquery/commit/4e38607af3ab59dd14676258f308b614bafe3b5a))
+* **deps:** Update module github.com/snowflakedb/gosnowflake/v2 to v2.4.1 ([#23999](https://github.com/cloudquery/cloudquery/issues/23999)) ([9aa5054](https://github.com/cloudquery/cloudquery/commit/9aa505440b804a4b1fbee24b4232a891fbb21dc5))
+
 ## [5.5.2](https://github.com/cloudquery/cloudquery/compare/plugins-destination-snowflake-v5.5.1...plugins-destination-snowflake-v5.5.2) (2026-12-22)
 
 
