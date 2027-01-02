@@ -1,6 +1,6 @@
 module github.com/cloudquery/cloudquery/plugins/destination/clickhouse/v8
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/ClickHouse/ch-go v0.76.0

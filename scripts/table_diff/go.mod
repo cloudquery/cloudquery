@@ -1,6 +1,6 @@
 module cloudquery/tablesdiff
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/bluekeyes/go-gitdiff v0.9.0
