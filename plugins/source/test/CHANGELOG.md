@@ -1,5 +1,13 @@
 # Changelog
 
+## [4.8.24](https://github.com/cloudquery/cloudquery/compare/plugins-source-test-v4.8.23...plugins-source-test-v4.8.24) (2027-01-02)
+
+
+### Bug Fixes
+
+* **deps:** Update golang.org/x/exp digest to b60be12 ([#23990](https://github.com/cloudquery/cloudquery/issues/23990)) ([ef669d1](https://github.com/cloudquery/cloudquery/commit/ef669d19271fd4a8d7276b71b30b29293212b2f6))
+* **deps:** Update module github.com/cloudquery/plugin-sdk/v4 to v4.100.4 ([#23983](https://github.com/cloudquery/cloudquery/issues/23983)) ([4e38607](https://github.com/cloudquery/cloudquery/commit/4e38607af3ab59dd14676258f308b614bafe3b5a))
+
 ## [4.8.23](https://github.com/cloudquery/cloudquery/compare/plugins-source-test-v4.8.22...plugins-source-test-v4.8.23) (2026-12-31)
 
 
